@@ -1,0 +1,210 @@
+# Copyright (c) 2026 Amr Hamdy
+# SPDX-License-Identifier: MIT
+
+"""Hybrid post-quantum primitives: classical plus ML-KEM and ML-DSA.
+
+EXPERIMENTAL. This module is a prototype of the shape a post-quantum wallet
+would need, not a security claim about any wallet. It never touches XMR or ZEC
+keys, addresses or funds, and nothing in the public XZprv repository imports it.
+
+The rule a hybrid scheme has to keep: the combined secret is only as strong as
+its stronger half, and a break of either half must not hand over the whole
+secret on its own. That is why both shared secrets and both public keys go into
+one transcript hash instead of being concatenated and hoped over.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from dataclasses import dataclass
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
+from pqcrypto.kem import ml_kem_768
+from pqcrypto.sign import ml_dsa_65
+
+KEM_LABEL = b"xzprv-pq-hybrid-kem-v1"
+SIGN_LABEL = b"xzprv-pq-hybrid-sign-v1"
+
+
+def _combine(*parts: bytes) -> bytes:
+    digest = hashlib.sha256()
+    digest.update(KEM_LABEL)
+    for part in parts:
+        digest.update(len(part).to_bytes(4, "big"))
+        digest.update(part)
+    return digest.digest()
+
+
+@dataclass(frozen=True)
+class KemPublicKey:
+    classical: bytes
+    post_quantum: bytes
+
+    def to_bytes(self) -> bytes:
+        return self.classical + self.post_quantum
+
+
+@dataclass(frozen=True)
+class KemSecretKey:
+    classical: bytes
+    post_quantum: bytes
+    post_quantum_public: bytes
+
+
+@dataclass(frozen=True)
+class KemCiphertext:
+    classical: bytes
+    post_quantum: bytes
+
+    def to_bytes(self) -> bytes:
+        return self.classical + self.post_quantum
+
+
+def kem_generate() -> tuple[KemPublicKey, KemSecretKey]:
+    """One classical X25519 keypair and one ML-KEM-768 keypair."""
+
+    classical_sk = x25519.X25519PrivateKey.generate()
+    classical_pk = classical_sk.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+    )
+    pq_pk, pq_sk = ml_kem_768.keygen()
+    return (
+        KemPublicKey(classical=classical_pk, post_quantum=bytes(pq_pk)),
+        KemSecretKey(
+            classical=classical_sk.private_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PrivateFormat.Raw,
+                encryption_algorithm=serialization.NoEncryption(),
+            ),
+            post_quantum=bytes(pq_sk),
+            post_quantum_public=bytes(pq_pk),
+        ),
+    )
+
+
+def kem_encapsulate(public_key: KemPublicKey) -> tuple[KemCiphertext, bytes]:
+    """Encapsulate to both halves and combine them into one 32-byte secret."""
+
+    ephemeral = x25519.X25519PrivateKey.generate()
+    classical_ss = ephemeral.exchange(
+        x25519.X25519PublicKey.from_public_bytes(public_key.classical)
+    )
+    classical_ct = ephemeral.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+    )
+    pq_ct, pq_ss = ml_kem_768.encaps(public_key.post_quantum)
+    ciphertext = KemCiphertext(classical=classical_ct, post_quantum=bytes(pq_ct))
+    secret = _combine(
+        classical_ss, bytes(pq_ss), public_key.classical, public_key.post_quantum
+    )
+    return ciphertext, secret
+
+
+def kem_decapsulate(secret_key: KemSecretKey, ciphertext: KemCiphertext) -> bytes:
+    """Recover the same combined secret. Any mismatch raises."""
+
+    classical_sk = x25519.X25519PrivateKey.from_private_bytes(secret_key.classical)
+    classical_ss = classical_sk.exchange(
+        x25519.X25519PublicKey.from_public_bytes(ciphertext.classical)
+    )
+    pq_ss = ml_kem_768.decaps(secret_key.post_quantum, ciphertext.post_quantum)
+    classical_pk = classical_sk.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+    )
+    # Both sides bind the same four values: the two shared secrets and the two
+    # public keys. The decapsulator keeps its ML-KEM public key with its secret
+    # key for exactly this reason.
+    return _combine(classical_ss, bytes(pq_ss), classical_pk, secret_key.post_quantum_public)
+
+
+@dataclass(frozen=True)
+class SigningPublicKey:
+    classical: bytes
+    post_quantum: bytes
+
+    def to_bytes(self) -> bytes:
+        return self.classical + self.post_quantum
+
+
+@dataclass(frozen=True)
+class SigningSecretKey:
+    classical: bytes
+    post_quantum: bytes
+
+
+@dataclass(frozen=True)
+class Signature:
+    classical: bytes
+    post_quantum: bytes
+
+    def to_bytes(self) -> bytes:
+        return self.classical + self.post_quantum
+
+
+def sign_generate() -> tuple[SigningPublicKey, SigningSecretKey]:
+    classical_sk = ed25519.Ed25519PrivateKey.generate()
+    classical_pk = classical_sk.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+    )
+    pq_pk, pq_sk = ml_dsa_65.keygen()
+    return (
+        SigningPublicKey(classical=classical_pk, post_quantum=bytes(pq_pk)),
+        SigningSecretKey(
+            classical=classical_sk.private_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PrivateFormat.Raw,
+                encryption_algorithm=serialization.NoEncryption(),
+            ),
+            post_quantum=bytes(pq_sk),
+        ),
+    )
+
+
+def _bound_message(message: bytes) -> bytes:
+    return hashlib.sha256(SIGN_LABEL + message).digest()
+
+
+def sign(message: bytes, secret_key: SigningSecretKey) -> Signature:
+    """Sign with both halves over the same bound message."""
+
+    bound = _bound_message(message)
+    classical = ed25519.Ed25519PrivateKey.from_private_bytes(
+        secret_key.classical
+    ).sign(bound)
+    pq = ml_dsa_65.sign(secret_key.post_quantum, bound)
+    return Signature(classical=classical, post_quantum=bytes(pq))
+
+
+def verify(public_key: SigningPublicKey, message: bytes, signature: Signature) -> bool:
+    """Both halves must verify. One good half is not enough."""
+
+    bound = _bound_message(message)
+    try:
+        ed25519.Ed25519PublicKey.from_public_bytes(public_key.classical).verify(
+            signature.classical, bound
+        )
+    except Exception:
+        return False
+    try:
+        ml_dsa_65.verify(public_key.post_quantum, bound, signature.post_quantum)
+    except Exception:
+        return False
+    return True
+
+
+def sizes() -> dict[str, int]:
+    pk, sk = kem_generate()
+    ct, secret = kem_encapsulate(pk)
+    spk, ssk = sign_generate()
+    sig = sign(b"size probe", ssk)
+    return {
+        "kem_public_key": len(pk.to_bytes()),
+        "kem_secret_key": len(sk.classical) + len(sk.post_quantum) + len(sk.post_quantum_public),
+        "kem_ciphertext": len(ct.to_bytes()),
+        "kem_shared_secret": len(secret),
+        "signing_public_key": len(spk.to_bytes()),
+        "signing_secret_key": len(ssk.classical) + len(ssk.post_quantum),
+        "signature": len(sig.to_bytes()),
+    }
