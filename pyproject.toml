@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Amr Hamdy
+# SPDX-License-Identifier: MIT
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xzprv-pq"
+version = "0.1.0"
+description = "Experimental hybrid post-quantum primitives for XZprv: X25519 with ML-KEM-768, Ed25519 with ML-DSA-65. Not a wallet, not a security claim."
+requires-python = ">=3.10"
+authors = [{ name = "Amr Hamdy" }]
+maintainers = [{ name = "Amr Hamdy" }]
+license = { text = "MIT" }
+# Pinned exactly: the PQ half comes from one maintained package, and its wheel
+# hash is recorded in docs/quantum-readiness.md.
+dependencies = [
+  "pqcrypto==1.0.0",
+  "cryptography==51.0.1",
+]
+
+[tool.setuptools]
+packages = ["xzprv_pq"]
