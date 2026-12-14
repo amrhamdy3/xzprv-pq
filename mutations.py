@@ -40,7 +40,7 @@ MUTATIONS = [
     (
         "drop both public keys from the signed digest",
         "xzprv_pq/hybrid.py",
-        "    for part in (public_key.classical, public_key.post_quantum, message):",
+        "    for part in (context, public_key.classical, public_key.post_quantum, message):",
         "    for part in (message,):",
         None,
         None,
@@ -56,8 +56,8 @@ MUTATIONS = [
     (
         "skip the classical signature half",
         "xzprv_pq/hybrid.py",
-        "    bound = _bound_message(public_key, message)\n",
-        "    bound = _bound_message(public_key, message)\n    return ml_dsa_65.verify(public_key.post_quantum, bound, signature.post_quantum) is not False\n",
+        "    bound = _bound_message(public_key, message, context)\n",
+        "    bound = _bound_message(public_key, message, context)\n    return ml_dsa_65.verify(public_key.post_quantum, bound, signature.post_quantum, context) is not False\n",
         None,
         None,
     ),
@@ -116,7 +116,17 @@ def run(tree: Path) -> tuple[bool, str]:
     return True, match.group(1) if match else "the suite failed"
 
 
+def baseline_ok(tree: Path) -> bool:
+    return run(tree)[0] is False
+
+
 def main() -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp) / "tree"
+        shutil.copytree(ROOT, tree, ignore=shutil.ignore_patterns("__pycache__", ".git"))
+        if not baseline_ok(tree):
+            print("the suite fails before any mutation; fix that first")
+            return 1
     rows = []
     for mutation in MUTATIONS:
         name = mutation[0]
