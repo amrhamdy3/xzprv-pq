@@ -1,0 +1,157 @@
+# Copyright (c) 2026 Amr Hamdy
+# SPDX-License-Identifier: MIT
+#
+# One trial demo binary per operating system. Each job builds the binary on that
+# operating system, runs the test suite there, then runs the built binary itself
+# and requires "DEMO RESULT: PASS (5 of 5 checks)" in its output. A green job
+# therefore means the artifact ran on the OS it is published for.
+#
+# Dispatching this workflow with publish=true also creates the trial demo
+# release and attaches the binaries with their SHA-256 checksums. It refuses to
+# touch a release that already exists: a published release is not edited.
+
+name: demo-builds
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/demo-builds.yml"
+      - "demo.py"
+      - "xzprv_pq/**"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the trial demo release with the binaries this run builds"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+  DEMO_TAG: "v0.1.0-demo.1"
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            label: linux-x86_64
+            exe: ""
+          - os: windows-2022
+            label: windows-x64
+            exe: ".exe"
+          - os: macos-15
+            label: macos-arm64
+            exe: ""
+          - os: macos-15-intel
+            label: macos-x86_64
+            exe: ""
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the package and PyInstaller
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . pyinstaller
+
+      - name: Run the test suite on this operating system
+        shell: bash
+        run: python -m unittest discover -s tests -t . -v
+
+      - name: Build the single-file demo
+        shell: bash
+        run: |
+          python -m PyInstaller --noconfirm --onefile --name xzprv-pq-demo --collect-all pqcrypto demo.py
+          cp "dist/xzprv-pq-demo${{ matrix.exe }}" "xzprv-pq-demo-${{ matrix.label }}${{ matrix.exe }}"
+          ls -l "xzprv-pq-demo-${{ matrix.label }}${{ matrix.exe }}"
+
+      - name: Smoke test the built binary on this operating system
+        shell: bash
+        run: |
+          set -o pipefail
+          "./xzprv-pq-demo-${{ matrix.label }}${{ matrix.exe }}" | tee "smoke-${{ matrix.label }}.txt"
+          grep -q "DEMO RESULT: PASS (5 of 5 checks)" "smoke-${{ matrix.label }}.txt"
+
+      - name: Record the SHA-256 checksum
+        shell: bash
+        env:
+          LABEL: ${{ matrix.label }}
+          EXE: ${{ matrix.exe }}
+        run: |
+          python - <<'PY'
+          import hashlib, os, pathlib
+          name = f"xzprv-pq-demo-{os.environ['LABEL']}{os.environ['EXE']}"
+          digest = hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest()
+          line = f"{digest}  {name}\n"
+          pathlib.Path(f"SHA256-{os.environ['LABEL']}.txt").write_text(line)
+          print(line, end="")
+          PY
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-${{ matrix.label }}
+          if-no-files-found: error
+          path: |
+            xzprv-pq-demo-${{ matrix.label }}${{ matrix.exe }}
+            SHA256-${{ matrix.label }}.txt
+            smoke-${{ matrix.label }}.txt
+
+  publish:
+    name: publish the trial demo release
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Collect the checksums
+        shell: bash
+        run: |
+          cd artifacts
+          cat SHA256-*.txt | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Assemble the release body
+        shell: bash
+        run: |
+          {
+            cat docs/demo-release-notes.md
+            echo
+            echo '```'
+            cat artifacts/SHA256SUMS.txt
+            echo '```'
+          } > release-body.md
+          wc -c release-body.md
+
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$DEMO_TAG" >/dev/null 2>&1; then
+            echo "::error::release $DEMO_TAG already exists; a published release is not edited by this workflow"
+            exit 1
+          fi
+          gh release create "$DEMO_TAG" \
+            --title "Trial demo builds $DEMO_TAG (prototype, not a wallet, holds no funds)" \
+            --notes-file release-body.md \
+            artifacts/xzprv-pq-demo-* artifacts/SHA256SUMS.txt
