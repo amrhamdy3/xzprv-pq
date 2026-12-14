@@ -4,8 +4,13 @@
 """Round trip, tamper rejection and negative controls for the hybrid prototype."""
 
 import unittest
+from unittest import mock
 
 from xzprv_pq import hybrid
+
+
+def alice_public_key_bytes(secret_key: hybrid.SigningSecretKey) -> bytes:
+    return secret_key.post_quantum_public
 
 
 class HybridKemTests(unittest.TestCase):
@@ -113,6 +118,42 @@ class HybridSignatureTests(unittest.TestCase):
         other_public, _other_secret = hybrid.sign_generate()
         signature = hybrid.sign(b"payload", secret_key)
         self.assertFalse(hybrid.verify(other_public, b"payload", signature))
+
+
+    def test_a_spliced_composite_key_does_not_verify(self) -> None:
+        # The key-splice attack: Mallory's Ed25519 half with Alice's ML-DSA half,
+        # presented as one identity, with each half's signature over the same
+        # message. Binding both public keys into the signed digest is what stops
+        # it; without that, this signature verifies.
+        _alice_public, alice_secret = hybrid.sign_generate()
+        mallory_public, mallory_secret = hybrid.sign_generate()
+        alice_signature = hybrid.sign(b"payload", alice_secret)
+        mallory_signature = hybrid.sign(b"payload", mallory_secret)
+        spliced_key = hybrid.SigningPublicKey(
+            classical=mallory_public.classical,
+            post_quantum=alice_public_key_bytes(alice_secret),
+        )
+        spliced_signature = hybrid.Signature(
+            classical=mallory_signature.classical,
+            post_quantum=alice_signature.post_quantum,
+        )
+        self.assertFalse(hybrid.verify(spliced_key, b"payload", spliced_signature))
+
+    def test_a_verifier_that_returns_false_is_honoured(self) -> None:
+        public_key, secret_key = hybrid.sign_generate()
+        signature = hybrid.sign(b"payload", secret_key)
+        with mock.patch.object(hybrid.ml_dsa_65, "verify", return_value=False):
+            self.assertFalse(hybrid.verify(public_key, b"payload", signature))
+
+    def test_a_verifier_that_raises_is_honoured(self) -> None:
+        public_key, secret_key = hybrid.sign_generate()
+        signature = hybrid.sign(b"payload", secret_key)
+
+        def explode(*_args, **_kwargs):
+            raise hybrid.InvalidSignatureError("no")
+
+        with mock.patch.object(hybrid.ml_dsa_65, "verify", side_effect=explode):
+            self.assertFalse(hybrid.verify(public_key, b"payload", signature))
 
     def test_the_other_half_alone_is_not_enough(self) -> None:
         # The mirror of the test below: the ML-DSA half is valid for the message
