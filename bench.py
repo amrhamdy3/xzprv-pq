@@ -11,7 +11,9 @@ from xzprv_pq import hybrid
 ROUNDS = 200
 
 
-def timed(fn, rounds=ROUNDS):
+def timed(fn, rounds=ROUNDS, warmup=20):
+    for _ in range(warmup):
+        fn()  # warm up caches and the allocator before anything is measured
     samples = []
     for _ in range(rounds):
         start = time.perf_counter()
