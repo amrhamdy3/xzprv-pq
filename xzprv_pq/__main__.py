@@ -20,9 +20,9 @@ def main() -> int:
     )
     try:
         bad = hybrid.kem_decapsulate(secret_key, tampered)
-        print(f"tampered KEM ciphertext rejected: {bad != sender_secret}")
+        print(f"tampered KEM ciphertext gives a different secret: {bad != sender_secret}")
     except Exception as exc:
-        print(f"tampered KEM ciphertext rejected: True ({type(exc).__name__})")
+        print(f"tampered KEM ciphertext refused: True ({type(exc).__name__})")
 
     signing_public, signing_secret = hybrid.sign_generate()
     signature = hybrid.sign(b"hello from XZprv", signing_secret)
