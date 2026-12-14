@@ -44,9 +44,19 @@ signature, against 64 bytes for Ed25519 alone. That is the real cost a wallet
 would pay. The signing secret key is larger than ML-DSA's own because it carries
 both public keys, which the signed digest binds.
 
+## Read the specification
+
+`docs/spec.md` is enough to implement this from scratch: algorithms and their
+identifiers, the canonical encodings, the transcript layout, the signature
+construction, the failure behaviour and the assumptions. `vectors.json` carries
+fixed inputs and expected outputs, and `tests/test_vectors.py` checks them.
+`mutations.md` is the evidence for which properties a test actually holds, and
+`docs/traceability.md` maps every claim in this file and in the note to a file,
+a test or a measurement.
+
 ## What the tests cover
 
-Eighteen tests. The KEM: round trip, two encapsulations giving different
+Forty-six tests. The KEM: round trip, two encapsulations giving different
 secrets, a tampered classical and a tampered post-quantum ciphertext each
 failing to reproduce the secret (asserting the exception type where one is
 raised), the wrong secret key failing, and the transcript binding both public
