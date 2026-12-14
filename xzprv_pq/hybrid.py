@@ -7,10 +7,11 @@ EXPERIMENTAL. This module is a prototype of the shape a post-quantum wallet
 would need, not a security claim about any wallet. It never touches XMR or ZEC
 keys, addresses or funds, and nothing in the public XZprv repository imports it.
 
-The rule a hybrid scheme has to keep: the combined secret is only as strong as
-its stronger half, and a break of either half must not hand over the whole
-secret on its own. That is why both shared secrets and both public keys go into
-one transcript hash instead of being concatenated and hoped over.
+The rule a hybrid scheme has to keep: the combined secret must be at least as
+strong as its stronger half, and a break of either half must not hand over the
+whole secret on its own. That is why both shared secrets, both ciphertexts and
+both public keys go into one transcript hash instead of being concatenated and
+hoped over.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import hashlib
 import os
 from dataclasses import dataclass
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from pqcrypto.kem import ml_kem_768
@@ -96,8 +98,16 @@ def kem_encapsulate(public_key: KemPublicKey) -> tuple[KemCiphertext, bytes]:
     )
     pq_ct, pq_ss = ml_kem_768.encaps(public_key.post_quantum)
     ciphertext = KemCiphertext(classical=classical_ct, post_quantum=bytes(pq_ct))
+    # The transcript carries both shared secrets, both ciphertexts and both
+    # public keys, which is the CFRG hybrid-KEM / X-Wing shape: the secret is
+    # bound to this encapsulation and to this pair of keys, not just to the keys.
     secret = _combine(
-        classical_ss, bytes(pq_ss), public_key.classical, public_key.post_quantum
+        classical_ss,
+        bytes(pq_ss),
+        ciphertext.classical,
+        ciphertext.post_quantum,
+        public_key.classical,
+        public_key.post_quantum,
     )
     return ciphertext, secret
 
@@ -113,10 +123,17 @@ def kem_decapsulate(secret_key: KemSecretKey, ciphertext: KemCiphertext) -> byte
     classical_pk = classical_sk.public_key().public_bytes(
         encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
     )
-    # Both sides bind the same four values: the two shared secrets and the two
-    # public keys. The decapsulator keeps its ML-KEM public key with its secret
-    # key for exactly this reason.
-    return _combine(classical_ss, bytes(pq_ss), classical_pk, secret_key.post_quantum_public)
+    # Both sides bind the same six values: the two shared secrets, the two
+    # ciphertexts and the two public keys. The decapsulator keeps its ML-KEM
+    # public key with its secret key for exactly this reason.
+    return _combine(
+        classical_ss,
+        bytes(pq_ss),
+        ciphertext.classical,
+        ciphertext.post_quantum,
+        classical_pk,
+        secret_key.post_quantum_public,
+    )
 
 
 @dataclass(frozen=True)
@@ -181,15 +198,18 @@ def verify(public_key: SigningPublicKey, message: bytes, signature: Signature) -
     """Both halves must verify. One good half is not enough."""
 
     bound = _bound_message(message)
+    # The exceptions are named rather than caught broadly: a malformed key or
+    # signature length is a refusal, and anything else is a bug that should not
+    # be swallowed as a verification failure.
     try:
         ed25519.Ed25519PublicKey.from_public_bytes(public_key.classical).verify(
             signature.classical, bound
         )
-    except Exception:
+    except (InvalidSignature, ValueError, TypeError):
         return False
     try:
         ml_dsa_65.verify(public_key.post_quantum, bound, signature.post_quantum)
-    except Exception:
+    except (InvalidSignature, ValueError, TypeError):
         return False
     return True
 
