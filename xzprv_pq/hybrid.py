@@ -29,6 +29,11 @@ from pqcrypto.sign import ml_dsa_65
 
 KEM_LABEL = b"xzprv-pq-hybrid-kem-v1"
 SIGN_LABEL = b"xzprv-pq-hybrid-sign-v1"
+# The FIPS 204 context string. It binds a signature to a purpose: a signature
+# made under one context must not verify under another. This default is the one
+# this specification names; a caller may pass another, and the context is also
+# inside the digest both halves sign, so the Ed25519 half is bound too.
+DEFAULT_CONTEXT = b"xzprv-pq-v1"
 
 
 def _combine(*parts: bytes) -> bytes:
@@ -184,7 +189,7 @@ def sign_generate() -> tuple[SigningPublicKey, SigningSecretKey]:
     )
 
 
-def _bound_message(public_key: SigningPublicKey, message: bytes) -> bytes:
+def _bound_message(public_key: SigningPublicKey, message: bytes, context: bytes) -> bytes:
     """One digest over the label, both public keys and the message.
 
     Binding the keys is what stops a spliced composite key: without them,
@@ -194,30 +199,37 @@ def _bound_message(public_key: SigningPublicKey, message: bytes) -> bytes:
 
     digest = hashlib.sha256()
     digest.update(SIGN_LABEL)
-    for part in (public_key.classical, public_key.post_quantum, message):
+    for part in (context, public_key.classical, public_key.post_quantum, message):
         digest.update(len(part).to_bytes(4, "big"))
         digest.update(part)
     return digest.digest()
 
 
-def sign(message: bytes, secret_key: SigningSecretKey) -> Signature:
-    """Sign with both halves over the same bound message."""
+def sign(
+    message: bytes, secret_key: SigningSecretKey, context: bytes = DEFAULT_CONTEXT
+) -> Signature:
+    """Sign with both halves over the same bound message, under one context."""
 
     own_key = SigningPublicKey(
         classical=secret_key.classical_public, post_quantum=secret_key.post_quantum_public
     )
-    bound = _bound_message(own_key, message)
+    bound = _bound_message(own_key, message, context)
     classical = ed25519.Ed25519PrivateKey.from_private_bytes(
         secret_key.classical
     ).sign(bound)
-    pq = ml_dsa_65.sign(secret_key.post_quantum, bound)
+    pq = ml_dsa_65.sign(secret_key.post_quantum, bound, context)
     return Signature(classical=classical, post_quantum=bytes(pq))
 
 
-def verify(public_key: SigningPublicKey, message: bytes, signature: Signature) -> bool:
+def verify(
+    public_key: SigningPublicKey,
+    message: bytes,
+    signature: Signature,
+    context: bytes = DEFAULT_CONTEXT,
+) -> bool:
     """Both halves must verify. One good half is not enough."""
 
-    bound = _bound_message(public_key, message)
+    bound = _bound_message(public_key, message, context)
     # The exceptions are named rather than caught broadly: a malformed key or
     # signature length is a refusal, and anything else is a bug that should not
     # be swallowed as a verification failure.
@@ -228,7 +240,9 @@ def verify(public_key: SigningPublicKey, message: bytes, signature: Signature) -
     except (InvalidSignature, ValueError, TypeError):
         return False
     try:
-        accepted = ml_dsa_65.verify(public_key.post_quantum, bound, signature.post_quantum)
+        accepted = ml_dsa_65.verify(
+            public_key.post_quantum, bound, signature.post_quantum, context
+        )
     except (InvalidSignature, InvalidSignatureError, ValueError, TypeError):
         return False
     # pqcrypto 1.0.0 returns None on success and raises InvalidSignatureError on
