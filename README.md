@@ -1,14 +1,18 @@
 # xzprv-pq
 
-Experimental hybrid post-quantum primitives for XZprv: X25519 with ML-KEM-768
+A trial prototype of the post-quantum layer for XZprv: X25519 with ML-KEM-768
 for key agreement, Ed25519 with ML-DSA-65 for signatures, both combined so a
 break of either half does not hand over the whole secret.
 
-**This is not a wallet and it is not a security claim.** It never touches XMR or
-ZEC keys, addresses or funds. It exists to show, with tests and numbers, what a
-post-quantum path would cost and where it would sit in a wallet that is not
-post-quantum today. It lives in a private repository while it is unfinished; the public XZprv
-repository neither imports it nor depends on it.
+**This is not a wallet. It holds no funds and no keys, and it is not a security
+claim.** It never touches XMR or ZEC keys, addresses or funds. It exists to
+show, with tests and numbers, what a post-quantum path would cost and where it
+would sit in a wallet that is not post-quantum today. It is an unfinished
+prototype: the public XZprv repository neither imports it nor depends on it.
+
+Prebuilt trial binaries for Linux, Windows and macOS are attached to the
+[v0.1.0-demo.3 release](https://github.com/amrhamdy3/xzprv-pq/releases/tag/v0.1.0-demo.3),
+with SHA-256 checksums beside them and per-OS run steps in `DEMO.md`.
 
 ## Run it
 
@@ -52,11 +56,12 @@ both public keys, which the signed digest binds.
 ## Trial demo builds
 
 Prebuilt trial binaries for Linux, Windows and macOS are attached to the
-`v0.1.0-demo.3` release, each built and run on its own operating system by
+[v0.1.0-demo.3 release](https://github.com/amrhamdy3/xzprv-pq/releases/tag/v0.1.0-demo.3),
+each built and run on its own operating system by
 `.github/workflows/demo-builds.yml`, with SHA-256 checksums listed beside them.
-`DEMO.md` has the per-OS run steps, the expected output and what to send back if
-one fails. The binaries run the same eight checks as the demo below, frozen with
-PyInstaller; they are not a wallet and hold no funds.
+`DEMO.md` has the per-OS run steps, the expected output, what each check proves
+and what to send back if one fails. The binaries run the same eight checks as the
+demo below, frozen with PyInstaller; they are not a wallet and hold no funds.
 
 ## Read the specification
 
