@@ -18,7 +18,7 @@ under the repository's Actions tab.
 
 ## Download
 
-Release page: <https://github.com/amrhamdy3/xzprv-pq/releases/tag/v0.1.0-demo.1>
+Release page: <https://github.com/amrhamdy3/xzprv-pq/releases/tag/v0.1.0-demo.2>
 
 The repository is private, so downloading needs the GitHub account that has
 access to it. Download the file for your machine, plus `SHA256SUMS.txt`.
@@ -28,7 +28,7 @@ access to it. Download the file for your machine, plus `SHA256SUMS.txt`.
 | Linux, Intel or AMD 64-bit | `xzprv-pq-demo-linux-x86_64` |
 | Windows 10 or 11, 64-bit | `xzprv-pq-demo-windows-x64.exe` |
 | macOS on Apple silicon (M1 and later) | `xzprv-pq-demo-macos-arm64` |
-| macOS on an Intel Mac | no prebuilt binary: use the from-source route at the end of this file |
+| macOS on an Intel Mac | `xzprv-pq-demo-macos-x86_64` |
 
 ## Check the checksum first
 
@@ -91,11 +91,16 @@ xattr -d com.apple.quarantine xzprv-pq-demo-macos-arm64
 ./xzprv-pq-demo-macos-arm64
 ```
 
-There is no prebuilt binary for Intel Macs: the crypto library this depends on
-publishes no macOS Intel wheel, so that build would compile it from source and
-takes far longer than a demo build should. Intel Macs run the same demo with the
-four commands at the end of this file. If `xattr` answers "No such xattr", the
-download did not carry the quarantine flag and there is nothing to clear. If macOS still refuses the binary, the fallback that always works is
+On an Intel Mac use `xzprv-pq-demo-macos-x86_64`. If `xattr` answers "No such
+xattr", the download did not carry the quarantine flag and there is nothing to
+clear.
+
+The Intel build is the slow row in CI, and the reason is worth knowing: the
+`cryptography` package publishes no macOS x86_64 wheel, so that job compiles it
+from source instead of downloading it, and takes minutes where the Linux,
+Windows and Apple silicon jobs take seconds. A run's length is therefore bounded
+by the Intel row. It is kept in the matrix because Intel Macs are a real
+platform, and it does go green. If macOS still refuses the binary, the fallback that always works is
 running the demo from source with the four commands in the next section.
 
 ## What you should see
