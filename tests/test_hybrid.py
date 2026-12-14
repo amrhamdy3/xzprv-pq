@@ -38,7 +38,9 @@ class HybridKemTests(unittest.TestCase):
         )
         try:
             recovered = hybrid.kem_decapsulate(secret_key, tampered)
-        except Exception:
+        except ValueError:
+            # A refusal is fine, but it has to be this refusal: a wrong
+            # exception type fails the test instead of passing it.
             return
         self.assertNotEqual(recovered, sender_secret)
 
@@ -48,9 +50,33 @@ class HybridKemTests(unittest.TestCase):
         ciphertext, sender_secret = hybrid.kem_encapsulate(public_key)
         try:
             recovered = hybrid.kem_decapsulate(other_secret, ciphertext)
-        except Exception:
+        except ValueError:
             return
         self.assertNotEqual(recovered, sender_secret)
+
+    def test_the_combined_secret_binds_the_post_quantum_public_key(self) -> None:
+        # If the public keys were dropped from the transcript, this test is the
+        # only one that would notice.
+        public_key, secret_key = hybrid.kem_generate()
+        _other_public, other_secret = hybrid.kem_generate()
+        ciphertext, sender_secret = hybrid.kem_encapsulate(public_key)
+        swapped = hybrid.KemSecretKey(
+            classical=secret_key.classical,
+            post_quantum=secret_key.post_quantum,
+            post_quantum_public=other_secret.post_quantum_public,
+        )
+        self.assertNotEqual(hybrid.kem_decapsulate(swapped, ciphertext), sender_secret)
+
+    def test_the_combined_secret_binds_the_classical_public_key(self) -> None:
+        public_key, secret_key = hybrid.kem_generate()
+        _other_public, other_secret = hybrid.kem_generate()
+        ciphertext, sender_secret = hybrid.kem_encapsulate(public_key)
+        swapped = hybrid.KemSecretKey(
+            classical=other_secret.classical,
+            post_quantum=secret_key.post_quantum,
+            post_quantum_public=secret_key.post_quantum_public,
+        )
+        self.assertNotEqual(hybrid.kem_decapsulate(swapped, ciphertext), sender_secret)
 
 
 class HybridSignatureTests(unittest.TestCase):
@@ -87,6 +113,20 @@ class HybridSignatureTests(unittest.TestCase):
         other_public, _other_secret = hybrid.sign_generate()
         signature = hybrid.sign(b"payload", secret_key)
         self.assertFalse(hybrid.verify(other_public, b"payload", signature))
+
+    def test_the_other_half_alone_is_not_enough(self) -> None:
+        # The mirror of the test below: the ML-DSA half is valid for the message
+        # and the Ed25519 half is the signature of a different message.
+        public_key, secret_key = hybrid.sign_generate()
+        good = hybrid.sign(b"payload", secret_key)
+        other = hybrid.sign(b"other", secret_key)
+        forged = hybrid.Signature(classical=other.classical, post_quantum=good.post_quantum)
+        self.assertFalse(hybrid.verify(public_key, b"payload", forged))
+
+    def test_a_malformed_signature_is_refused_not_crashed(self) -> None:
+        public_key, _secret_key = hybrid.sign_generate()
+        short = hybrid.Signature(classical=b"\x00" * 63, post_quantum=b"\x00" * 16)
+        self.assertFalse(hybrid.verify(public_key, b"payload", short))
 
     def test_one_good_half_is_not_enough(self) -> None:
         # A classical-only forgery: the Ed25519 half is valid, the ML-DSA half is
