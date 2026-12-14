@@ -29,8 +29,8 @@ must name the same commit.
 
 Release page: <https://github.com/amrhamdy3/xzprv-pq/releases/tag/v0.1.0-demo.3>
 
-The repository is private, so downloading needs the GitHub account that has
-access to it. Download the file for your machine, plus `SHA256SUMS.txt`.
+No account is needed: the files are attached to the public release page.
+Download the file for your machine, plus `SHA256SUMS.txt`.
 
 | your machine | file |
 | --- | --- |
