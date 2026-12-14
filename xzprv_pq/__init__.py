@@ -8,4 +8,4 @@ the shape a post-quantum wallet would need, with tests and a benchmark, and it
 is not a security claim about any wallet.
 """
 
-__all__ = ["hybrid"]
+__all__ = ["encoding", "hybrid"]
