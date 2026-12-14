@@ -202,10 +202,21 @@ class CombinerConstructionTests(unittest.TestCase):
         key = hybrid.SigningPublicKey(classical=b"c" * 32, post_quantum=b"p" * 16)
         expected = hashlib.sha256()
         expected.update(hybrid.SIGN_LABEL)
-        for part in (key.classical, key.post_quantum, b"message"):
+        for part in (hybrid.DEFAULT_CONTEXT, key.classical, key.post_quantum, b"message"):
             expected.update(len(part).to_bytes(4, "big"))
             expected.update(part)
-        self.assertEqual(hybrid._bound_message(key, b"message"), expected.digest())
+        self.assertEqual(
+            hybrid._bound_message(key, b"message", hybrid.DEFAULT_CONTEXT), expected.digest()
+        )
+
+    def test_a_signature_under_one_context_does_not_verify_under_another(self) -> None:
+        public_key, secret_key = hybrid.sign_generate()
+        signature = hybrid.sign(b"payload", secret_key, b"context-one")
+        self.assertTrue(hybrid.verify(public_key, b"payload", signature, b"context-one"))
+        self.assertFalse(hybrid.verify(public_key, b"payload", signature, b"context-two"))
+
+    def test_the_default_context_is_the_specified_one(self) -> None:
+        self.assertEqual(hybrid.DEFAULT_CONTEXT, b"xzprv-pq-v1")
 
 
 if __name__ == "__main__":
