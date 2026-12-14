@@ -86,6 +86,13 @@ transcript = H( label_kem | len(ss_classical) | ss_classical
 This is the CFRG hybrid-KEM / X-Wing shape: the secret is bound to the
 encapsulation and to the pair of keys, not only to the keys.
 
+The assumption under it, stated rather than implied: the combined secret is
+pseudorandom as long as at least one of the two halves is IND-CCA secure and
+SHA-256 behaves as a pseudorandom function over this transcript. **No proof is
+offered for this exact layout.** It follows the published construction closely
+enough that the published analyses are the place to look, and an implementer
+should treat that as the open question it is.
+
 ## 4. Signature
 
 ```
