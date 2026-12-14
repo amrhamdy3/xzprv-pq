@@ -6,6 +6,13 @@
 # and requires "DEMO RESULT: PASS (5 of 5 checks)" in its output. A green job
 # therefore means the artifact ran on the OS it is published for.
 #
+# macOS on Intel is deliberately not a row: cryptography 51.0.1 publishes no
+# macOS x86_64 wheel, so that job compiles it from source and costs many minutes
+# per run. Intel Macs are covered by the from-source route in DEMO.md.
+#
+# A push that changes the demo sources rebuilds and re-tests every row. A change
+# to this file alone does not trigger a run: dispatch it to test it.
+#
 # Dispatching this workflow with publish=true also creates the trial demo
 # release and attaches the binaries with their SHA-256 checksums. It refuses to
 # touch a release that already exists: a published release is not edited.
@@ -16,7 +23,6 @@ on:
   push:
     branches: [main]
     paths:
-      - ".github/workflows/demo-builds.yml"
       - "demo.py"
       - "xzprv_pq/**"
   workflow_dispatch:
@@ -50,9 +56,6 @@ jobs:
           - os: macos-15
             label: macos-arm64
             exe: ""
-          - os: macos-15-intel
-            label: macos-x86_64
-            exe: ""
     steps:
       - uses: actions/checkout@v7
 
@@ -83,6 +86,17 @@ jobs:
           set -o pipefail
           "./xzprv-pq-demo-${{ matrix.label }}${{ matrix.exe }}" | tee "smoke-${{ matrix.label }}.txt"
           grep -q "DEMO RESULT: PASS (5 of 5 checks)" "smoke-${{ matrix.label }}.txt"
+
+      - name: Put the smoke-test output on the run summary
+        shell: bash
+        run: |
+          {
+            echo "### ${{ matrix.label }}"
+            echo
+            echo '```'
+            cat "smoke-${{ matrix.label }}.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Record the SHA-256 checksum
         shell: bash
