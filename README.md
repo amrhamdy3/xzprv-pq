@@ -49,6 +49,15 @@ per signature, against 64 bytes for Ed25519 alone. That is the real cost a walle
 would pay. The signing secret key is larger than ML-DSA's own because it carries
 both public keys, which the signed digest binds.
 
+## Trial demo builds
+
+Prebuilt trial binaries for Linux, Windows and macOS are attached to the
+`v0.1.0-demo.1` release, each built and run on its own operating system by
+`.github/workflows/demo-builds.yml`, with SHA-256 checksums listed beside them.
+`DEMO.md` has the per-OS run steps, the expected output and what to send back if
+one fails. The binaries run the same five checks as the demo below, frozen with
+PyInstaller; they are not a wallet and hold no funds.
+
 ## Read the specification
 
 `docs/spec.md` is enough to implement this from scratch: algorithms and their
