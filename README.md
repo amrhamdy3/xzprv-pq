@@ -7,7 +7,8 @@ break of either half does not hand over the whole secret.
 **This is not a wallet and it is not a security claim.** It never touches XMR or
 ZEC keys, addresses or funds. It exists to show, with tests and numbers, what a
 post-quantum path would cost and where it would sit in a wallet that is not
-post-quantum today. It is private while it is unfinished.
+post-quantum today. It lives in a private repository while it is unfinished; the public XZprv
+repository neither imports it nor depends on it.
 
 ## Run it
 
@@ -31,16 +32,20 @@ Measured on this machine (median of 200 runs, milliseconds):
 
 | object | bytes |
 | --- | --- |
-| hybrid KEM public key | 1216 |
-| hybrid KEM secret key | 3616 |
-| hybrid KEM ciphertext | 1120 |
+| hybrid KEM public key | 1216 raw, 1230 encoded |
+| hybrid KEM secret key | 3616 raw, no encoding defined |
+| hybrid KEM ciphertext | 1120 raw, 1134 encoded |
 | shared secret | 32 |
-| hybrid signing public key | 1984 |
-| hybrid signing secret key | 6048 |
-| hybrid signature | 3373 |
+| hybrid signing public key | 1984 raw, 1998 encoded |
+| hybrid signing secret key | 6048 raw, no encoding defined |
+| hybrid signature | 3373 raw, 3387 encoded |
 
-Signing is the expensive half: about 10 ms per signature, and 3.4 kB per
-signature, against 64 bytes for Ed25519 alone. That is the real cost a wallet
+"Encoded" is what a caller transmits: version, type, algorithm identifiers and
+length prefixes add 14 bytes to the raw component sum. The specification defines
+no secret-key encoding on purpose, so those rows have no encoded form.
+
+Signing is the expensive half: about 10 ms per signature, and 3,387 encoded bytes
+per signature, against 64 bytes for Ed25519 alone. That is the real cost a wallet
 would pay. The signing secret key is larger than ML-DSA's own because it carries
 both public keys, which the signed digest binds.
 
@@ -56,7 +61,7 @@ a test or a measurement.
 
 ## What the tests cover
 
-Forty-six tests. The KEM: round trip, two encapsulations giving different
+Fifty-two tests. The KEM: round trip, two encapsulations giving different
 secrets, a tampered classical and a tampered post-quantum ciphertext each
 failing to reproduce the secret (asserting the exception type where one is
 raised), the wrong secret key failing, and the transcript binding both public
