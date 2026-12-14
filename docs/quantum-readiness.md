@@ -48,13 +48,16 @@ post-quantum would be a category error, and this file does not.
 `xzprv-pq` builds and measures the two primitives a post-quantum wallet path
 needs, with the property that matters most: **a hybrid must fail closed if
 either half fails**. The KEM combines X25519 and ML-KEM-768 shared secrets and
-both public keys into one transcript hash; the signature requires both Ed25519
-and ML-DSA-65 to verify. The tests include the case that matters most: a
-signature where the classical half is valid and the post-quantum half is not
-must be refused, and it is.
+both ciphertexts and both public keys into one transcript hash, which is the
+CFRG hybrid-KEM / X-Wing shape: the secret is bound to that encapsulation, not
+only to the keys. The signature requires both Ed25519 and ML-DSA-65 to verify.
+The tests cover the case that matters most in both directions: a signature whose
+classical half is valid and whose post-quantum half is not must be refused, and
+so must the mirror image, and both are.
 
-It also measures the cost honestly: about 7 ms and 3.4 kB per signature, 1.2 kB
-per KEM public key, 1.1 kB per ciphertext.
+It also measures the cost honestly: about 10 ms to sign and 0.3 ms to verify
+(median of 200 rounds on the machine this was written on), 3,373 bytes per
+signature, 1,216 bytes per KEM public key, 1,120 bytes per ciphertext.
 
 ## What it does not do
 
@@ -62,13 +65,24 @@ per KEM public key, 1.1 kB per ciphertext.
   signatures, and no address format in either network carries them.
 - It is not wired to any wallet key, seed, address or transaction. It cannot
   spend, sign for, or read a wallet.
-- The primitives come from `pqcrypto` 1.0.0 (wheel SHA256
+- The primitives come from `pqcrypto` 1.0.0 (Backbone Technologies,
+  <https://github.com/backbone-hq/pqcrypto>, wheel SHA256
   `7068532dbc1225a9d668d59940bd96dc13f40175a757b2e31c69aa697781f4d0`) and
-  `cryptography` 51.0.1, pinned exactly. Using a library is not the same as an
+  `cryptography` 51.0.1, pinned exactly. The `ml_kem_768` module identifies
+  itself as `MlKem768` and reports the FIPS 203 ML-KEM-768 sizes (public key
+  1,184, secret key 2,400, ciphertext 1,088, shared secret 32 bytes). Those sizes
+  are Kyber-768's as well, so the revision rests on the package's own
+  identification and not on a size check. Using a library is not the same as an
   audited wallet implementation, and this prototype has not been audited.
 - It says nothing about the size of the privacy exposure described above: the
   chain data already recorded stays exposed to a future quantum attacker
   whatever this code does.
+- It is a KEM and a signature, not an authenticated key exchange. There is no key
+  confirmation, no identity binding, and no session-transcript binding, so a
+  protocol built on it would still have to supply all three.
+- Python cannot zeroize. Secret keys live in ordinary `bytes` objects, which the
+  interpreter may copy and the garbage collector may move or retain; a real
+  implementation needs memory it can wipe.
 
 ## Mitigations this project can actually enforce today
 
@@ -81,9 +95,10 @@ answers available now:
    same subaddress set with the same balance behind each address. Reuse is what
    makes a single key compromise retroactively link everything.
 2. **Warnings when a view key or an address would be exposed.** A view key
-   discloses every payment and balance to whoever holds it; the wallet should say
-   so before it is shared, and this is a documented requirement rather than a
-   silent behaviour.
+   discloses every payment and balance to whoever holds it, so the wallet says so
+   before it is shared. This is implemented and tested in the public repository
+   (`xzprv/exposure.py`, `python3 -m xzprv exposure`), and the test console shows
+   the same warnings under a run.
 3. **A migration path, not a toggle.** The route a wallet would take is: hybrid
    keys alongside existing ones, new addresses that commit to them, an overlap
    window where both are accepted, then retirement of the classical-only path.
