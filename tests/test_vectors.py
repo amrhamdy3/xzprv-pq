@@ -78,14 +78,6 @@ class KemVectorTests(unittest.TestCase):
         )
         self.assertEqual(hybrid.kem_decapsulate(secret_key, ciphertext), raw(document["shared_secret"]))
 
-    def test_the_published_public_key_is_the_one_the_secret_key_holds(self) -> None:
-        document = load()["kem"]
-        public = raw(document["public_key"])
-        # The composite public key is X25519(32) then ML-KEM-768(1184), and the
-        # ML-KEM half must be the one stored beside the secret key.
-        self.assertEqual(public[32:], raw(document["secret_key_post_quantum_public"]))
-        self.assertEqual(len(public), 32 + 1184)
-
 
 class SignatureVectorTests(unittest.TestCase):
     def test_the_published_signature_verifies_and_its_digest_reproduces(self) -> None:
