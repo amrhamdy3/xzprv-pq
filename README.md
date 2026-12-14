@@ -65,7 +65,9 @@ Fifty-two tests. The KEM: round trip, two encapsulations giving different
 secrets, a tampered classical and a tampered post-quantum ciphertext each
 failing to reproduce the secret (asserting the exception type where one is
 raised), the wrong secret key failing, and the transcript binding both public
-keys, proven by swapping one of them and watching the secret change.
+keys: the post-quantum half by a direct test that swaps it and watches the
+secret change, and the classical half by the conformance vector, because the
+API cannot separate the classical half from the secret that derives it.
 
 The signature: round trip, a different message rejected, each half tampered
 rejected, another key rejected, both directions of the one-good-half forgery,
