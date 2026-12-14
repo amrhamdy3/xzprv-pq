@@ -179,5 +179,34 @@ class HybridSignatureTests(unittest.TestCase):
         self.assertFalse(hybrid.verify(public_key, b"payload", forged))
 
 
+class CombinerConstructionTests(unittest.TestCase):
+    """The combiner's own construction, pinned so a mutation cannot hide."""
+
+    def test_the_combiner_uses_the_kem_label_and_length_prefixes(self) -> None:
+        import hashlib
+
+        parts = (b"first", b"second")
+        expected = hashlib.sha256()
+        expected.update(hybrid.KEM_LABEL)
+        for part in parts:
+            expected.update(len(part).to_bytes(4, "big"))
+            expected.update(part)
+        self.assertEqual(hybrid._combine(*parts), expected.digest())
+
+    def test_the_two_labels_are_different(self) -> None:
+        self.assertNotEqual(hybrid.KEM_LABEL, hybrid.SIGN_LABEL)
+
+    def test_the_signed_digest_binds_the_keys_and_the_message(self) -> None:
+        import hashlib
+
+        key = hybrid.SigningPublicKey(classical=b"c" * 32, post_quantum=b"p" * 16)
+        expected = hashlib.sha256()
+        expected.update(hybrid.SIGN_LABEL)
+        for part in (key.classical, key.post_quantum, b"message"):
+            expected.update(len(part).to_bytes(4, "big"))
+            expected.update(part)
+        self.assertEqual(hybrid._bound_message(key, b"message"), expected.digest())
+
+
 if __name__ == "__main__":
     unittest.main()
