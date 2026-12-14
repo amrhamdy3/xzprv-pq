@@ -85,10 +85,16 @@ class HybridKemTests(unittest.TestCase):
         )
         self.assertNotEqual(hybrid.kem_decapsulate(swapped, ciphertext), sender_secret)
 
-    def test_a_context_longer_than_255_bytes_is_refused(self) -> None:
+    def test_the_longest_accepted_context_is_253_bytes(self) -> None:
+        public_key, secret_key = hybrid.sign_generate()
+        signature = hybrid.sign(b"payload", secret_key, b"x" * 253)
+        self.assertTrue(hybrid.verify(public_key, b"payload", signature, b"x" * 253))
+
+    def test_a_254_byte_context_is_refused_clearly(self) -> None:
         _public_key, secret_key = hybrid.sign_generate()
-        with self.assertRaises(ValueError):
-            hybrid.sign(b"payload", secret_key, b"x" * 256)
+        with self.assertRaises(ValueError) as caught:
+            hybrid.sign(b"payload", secret_key, b"x" * 254)
+        self.assertIn("253", str(caught.exception))
 
     def test_a_stored_classical_public_key_that_does_not_match_is_refused(self) -> None:
         _public_key, secret_key = hybrid.sign_generate()
