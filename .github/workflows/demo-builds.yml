@@ -6,9 +6,11 @@
 # and requires "DEMO RESULT: PASS (5 of 5 checks)" in its output. A green job
 # therefore means the artifact ran on the OS it is published for.
 #
-# macOS on Intel is deliberately not a row: cryptography 51.0.1 publishes no
-# macOS x86_64 wheel, so that job compiles it from source and costs many minutes
-# per run. Intel Macs are covered by the from-source route in DEMO.md.
+# macOS on Intel (macos-x86_64) is the slow row, and deliberately so: the
+# cryptography package publishes no macOS x86_64 wheel, so that job compiles it
+# from source and takes minutes where the other rows take seconds. It is kept
+# because Intel Macs are a real platform and the row does go green; a run's
+# length is bounded by this job.
 #
 # A push that changes the demo sources rebuilds and re-tests every row. A change
 # to this file alone does not trigger a run: dispatch it to test it.
@@ -37,7 +39,7 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.12"
-  DEMO_TAG: "v0.1.0-demo.1"
+  DEMO_TAG: "v0.1.0-demo.2"
 
 jobs:
   build:
@@ -55,6 +57,9 @@ jobs:
             exe: ".exe"
           - os: macos-15
             label: macos-arm64
+            exe: ""
+          - os: macos-15-intel
+            label: macos-x86_64
             exe: ""
     steps:
       - uses: actions/checkout@v7
