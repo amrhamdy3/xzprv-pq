@@ -27,23 +27,34 @@ the machine exists. A wallet that only worries about theft misses this entirely.
 
 ## Where Monero and Zcash actually are
 
-Neither network has post-quantum signatures or post-quantum key exchange
-activated today. Both publish their work through their own processes rather than
-through a vendor claim, and anyone building on top of them should read those
-sources directly:
+Zcash is further along than most summaries suggest, and Monero is not.
+
+Zcash: **NU8 is active on public testnet** as of 11 December 2026, and it carries
+the first post-quantum protection on the network, as set out in ZIP 280: a new
+transparent address type secured by the hash-based Bonsai signature scheme, so
+holding funds there does not depend on elliptic curves; version 7 transactions
+with an extensible format; and Sapling closed to new funds. It is testnet only
+so far. There is nothing to install on mainnet, and the mainnet activation
+height is not set. Anyone reading this later should check the foundation's own
+update rather than trusting this paragraph:
+<https://zfnd.org/nu8-update/>.
+
+Monero: no post-quantum signatures or key exchange are activated, and the work is
+published through the project's own channels rather than a vendor claim. Anyone
+building on top of either network should read those sources directly:
 
 - Monero: <https://www.getmonero.org> and the repository
   <https://github.com/monero-project/monero> (the research side is published by
   the Monero Research Lab).
 - Zcash: <https://zips.z.cash> and the repository
-  <https://github.com/zcash/zips> for proposals, plus
+  <https://github.com/zcash/zips> for proposals (ZIP 280 is the NU8 one), plus
   <https://github.com/zcash/zcash> for implementation.
 
 Privacy upgrades in flight on both projects (ring-signature replacements and
 shielded-pool changes) are privacy work, not post-quantum work. Treating them as
 post-quantum would be a category error, and this file does not.
 
-## What this repository's prototype does
+## What the prototype does, and what its tests cover
 
 `xzprv-pq` builds and measures the two primitives a post-quantum wallet path
 needs, with the property that matters most: **a hybrid must fail closed if
@@ -63,12 +74,17 @@ signature, 1,216 bytes per KEM public key, 1,120 bytes per ciphertext.
 
 - It does not make XMR or ZEC post-quantum. Neither chain would accept these
   signatures, and no address format in either network carries them.
+- - Verification proves each half for the pair it is handed, which is not proof
+  that the pair is one identity. A composite public key must be certified as a
+  unit, bound into an address or a signed statement naming both halves; this
+  prototype has no such encoding, so a wallet adopting it would need one.
 - It is not wired to any wallet key, seed, address or transaction. It cannot
   spend, sign for, or read a wallet.
 - The primitives come from `pqcrypto` 1.0.0 (Backbone Technologies,
   <https://github.com/backbone-hq/pqcrypto>, wheel SHA256
   `7068532dbc1225a9d668d59940bd96dc13f40175a757b2e31c69aa697781f4d0`) and
-  `cryptography` 51.0.1, pinned exactly. The `ml_kem_768` module identifies
+  `cryptography` 51.0.1, with the versions pinned (the wheel hash is recorded
+  above, not a hash of every dependency). The `ml_kem_768` module identifies
   itself as `MlKem768` and reports the FIPS 203 ML-KEM-768 sizes (public key
   1,184, secret key 2,400, ciphertext 1,088, shared secret 32 bytes). Those sizes
   are Kyber-768's as well, so the revision rests on the package's own
@@ -89,11 +105,16 @@ signature, 1,216 bytes per KEM public key, 1,120 bytes per ciphertext.
 These live in the public XZprv repository, are tested, and are the honest
 answers available now:
 
-1. **A fresh subaddress per receipt instead of address reuse.** Implemented and
-   proven on a local RingCT chain: a second wallet pays into a derived address,
-   the wallet is restored from its seed, and the recovered wallet must derive the
-   same subaddress set with the same balance behind each address. Reuse is what
-   makes a single key compromise retroactively link everything.
+1. **A fresh subaddress per receipt instead of address reuse.** This reduces
+   linkability from reuse: one key compromise cannot retroactively join payments
+   that were never sent to the same address. It does **not** mitigate
+   harvest-now-decrypt-later, because the chain data is already recorded and a
+   future attacker reads it regardless of how many addresses were used.
+   Implemented and proven on a local RingCT chain in `xzprv/live/xmr_subaddress.py`,
+   with the run recorded in `evidence/subaddress-recovery.json`: a second wallet
+   pays into a derived address, the wallet is restored from its seed, and the
+   recovered wallet must derive the same subaddress set with the same balance
+   behind each address.
 2. **Warnings when a view key or an address would be exposed.** A view key
    discloses every payment and balance to whoever holds it, so the wallet says so
    before it is shared. This is implemented and tested in the public repository
