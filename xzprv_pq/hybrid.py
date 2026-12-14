@@ -34,10 +34,11 @@ SIGN_LABEL = b"xzprv-pq-hybrid-sign-v1"
 # this specification names; a caller may pass another, and the context is also
 # inside the digest both halves sign, so the Ed25519 half is bound too.
 DEFAULT_CONTEXT = b"xzprv-pq-v1"
-# FIPS 204 allows a context string of at most 255 bytes, and both halves must
-# agree on it. Checked on both sides so a caller cannot sign under one context
-# and verify under a truncated version of it.
-MAX_CONTEXT = 255
+# FIPS 204 allows a context string of at most 255 bytes, but pqcrypto 1.0.0
+# refuses 254 and 255 itself, so the limit this implementation can honour is 253.
+# Checked on both sides, so a caller gets one clear error instead of a library
+# failure that verification would report as a bad signature.
+MAX_CONTEXT = 253
 
 
 def _check_context(context: bytes) -> None:
