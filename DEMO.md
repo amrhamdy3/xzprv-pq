@@ -28,7 +28,7 @@ access to it. Download the file for your machine, plus `SHA256SUMS.txt`.
 | Linux, Intel or AMD 64-bit | `xzprv-pq-demo-linux-x86_64` |
 | Windows 10 or 11, 64-bit | `xzprv-pq-demo-windows-x64.exe` |
 | macOS on Apple silicon (M1 and later) | `xzprv-pq-demo-macos-arm64` |
-| macOS on an Intel Mac | `xzprv-pq-demo-macos-x86_64` |
+| macOS on an Intel Mac | no prebuilt binary: use the from-source route at the end of this file |
 
 ## Check the checksum first
 
@@ -91,9 +91,11 @@ xattr -d com.apple.quarantine xzprv-pq-demo-macos-arm64
 ./xzprv-pq-demo-macos-arm64
 ```
 
-Use `xzprv-pq-demo-macos-x86_64` on an Intel Mac. If `xattr` answers "No such
-xattr", the download did not carry the quarantine flag and there is nothing to
-clear. If macOS still refuses the binary, the fallback that always works is
+There is no prebuilt binary for Intel Macs: the crypto library this depends on
+publishes no macOS Intel wheel, so that build would compile it from source and
+takes far longer than a demo build should. Intel Macs run the same demo with the
+four commands at the end of this file. If `xattr` answers "No such xattr", the
+download did not carry the quarantine flag and there is nothing to clear. If macOS still refuses the binary, the fallback that always works is
 running the demo from source with the four commands in the next section.
 
 ## What you should see
