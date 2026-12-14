@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from pqcrypto import InvalidSignatureError
 from pqcrypto.kem import ml_kem_768
@@ -34,6 +34,17 @@ SIGN_LABEL = b"xzprv-pq-hybrid-sign-v1"
 # this specification names; a caller may pass another, and the context is also
 # inside the digest both halves sign, so the Ed25519 half is bound too.
 DEFAULT_CONTEXT = b"xzprv-pq-v1"
+# FIPS 204 allows a context string of at most 255 bytes, and both halves must
+# agree on it. Checked on both sides so a caller cannot sign under one context
+# and verify under a truncated version of it.
+MAX_CONTEXT = 255
+
+
+def _check_context(context: bytes) -> None:
+    if not isinstance(context, (bytes, bytearray)):
+        raise TypeError("the context must be bytes")
+    if len(context) > MAX_CONTEXT:
+        raise ValueError(f"a context string may be at most {MAX_CONTEXT} bytes")
 
 
 def _combine(*parts: bytes) -> bytes:
@@ -210,8 +221,21 @@ def sign(
 ) -> Signature:
     """Sign with both halves over the same bound message, under one context."""
 
+    _check_context(context)
+    # The stored classical public half is checked against the classical secret
+    # rather than trusted: if they disagree, the signature would bind a key that
+    # does not belong to the signer.
+    derived = (
+        ed25519.Ed25519PrivateKey.from_private_bytes(secret_key.classical)
+        .public_key()
+        .public_bytes(encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw)
+    )
+    if derived != secret_key.classical_public:
+        raise ValueError(
+            "the stored classical public key does not belong to this signing secret key"
+        )
     own_key = SigningPublicKey(
-        classical=secret_key.classical_public, post_quantum=secret_key.post_quantum_public
+        classical=derived, post_quantum=secret_key.post_quantum_public
     )
     bound = _bound_message(own_key, message, context)
     classical = ed25519.Ed25519PrivateKey.from_private_bytes(
@@ -229,6 +253,7 @@ def verify(
 ) -> bool:
     """Both halves must verify. One good half is not enough."""
 
+    _check_context(context)
     bound = _bound_message(public_key, message, context)
     # The exceptions are named rather than caught broadly: a malformed key or
     # signature length is a refusal, and anything else is a bug that should not
@@ -246,12 +271,16 @@ def verify(
     except (InvalidSignature, InvalidSignatureError, ValueError, TypeError):
         return False
     # pqcrypto 1.0.0 returns None on success and raises InvalidSignatureError on
-    # failure, so both contracts are honoured here: a raise is a refusal, an
-    # explicit False is a refusal, and only "no exception and not False" passes.
-    return accepted is not False
+    # failure, so both contracts are honoured here. Only None or True is a
+    # success: a falsy return such as 0, b"" or False is a refusal.
+    return accepted is None or accepted is True
 
 
 def sizes() -> dict[str, int]:
+    """Raw component sums and the encoded sizes a caller actually transmits."""
+
+    from . import encoding
+
     pk, sk = kem_generate()
     ct, secret = kem_encapsulate(pk)
     spk, ssk = sign_generate()
@@ -265,4 +294,8 @@ def sizes() -> dict[str, int]:
         "signing_secret_key": len(ssk.classical) + len(ssk.post_quantum)
         + len(ssk.classical_public) + len(ssk.post_quantum_public),
         "signature": len(sig.to_bytes()),
+        "encoded_kem_public_key": len(encoding.encode_kem_public(pk)),
+        "encoded_kem_ciphertext": len(encoding.encode_kem_ciphertext(ct)),
+        "encoded_signing_public_key": len(encoding.encode_signing_public(spk)),
+        "encoded_signature": len(encoding.encode_signature(sig)),
     }
