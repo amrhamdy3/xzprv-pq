@@ -23,6 +23,7 @@ ROOT = Path(__file__).parent
 MUTATIONS = [
     (
         "drop the post-quantum shared secret from the KEM combiner",
+        "test_the_published_ciphertext_decapsulates_to_the_published_secret",
         "xzprv_pq/hybrid.py",
         "        classical_ss,\n        bytes(pq_ss),\n        ciphertext.classical,",
         "        classical_ss,\n        ciphertext.classical,",
@@ -31,6 +32,7 @@ MUTATIONS = [
     ),
     (
         "drop both public keys from the KEM combiner",
+        "test_the_combined_secret_binds_the_post_quantum_public_key",
         "xzprv_pq/hybrid.py",
         "        public_key.classical,\n        public_key.post_quantum,\n    )",
         "        b\"\",\n        b\"\",\n    )",
@@ -39,6 +41,7 @@ MUTATIONS = [
     ),
     (
         "drop both public keys from the signed digest",
+        "test_the_signed_digest_binds_the_keys_and_the_message",
         "xzprv_pq/hybrid.py",
         "    for part in (context, public_key.classical, public_key.post_quantum, message):",
         "    for part in (message,):",
@@ -47,6 +50,7 @@ MUTATIONS = [
     ),
     (
         "skip the post-quantum signature half",
+        "test_a_tampered_post_quantum_signature_fails",
         "xzprv_pq/hybrid.py",
         "    try:\n        accepted = ml_dsa_65.verify(",
         "    return True\n    try:\n        accepted = ml_dsa_65.verify(",
@@ -55,14 +59,16 @@ MUTATIONS = [
     ),
     (
         "skip the classical signature half",
+        "test_a_tampered_classical_signature_fails",
         "xzprv_pq/hybrid.py",
         "    bound = _bound_message(public_key, message, context)\n",
-        "    bound = _bound_message(public_key, message, context)\n    return ml_dsa_65.verify(public_key.post_quantum, bound, signature.post_quantum, context) is not False\n",
+        "    bound = _bound_message(public_key, message, context)\n    return True\n",
         None,
         None,
     ),
     (
         "remove the length prefixes from the combiner",
+        "test_the_combiner_uses_the_kem_label_and_length_prefixes",
         "xzprv_pq/hybrid.py",
         "        digest.update(len(part).to_bytes(4, \"big\"))\n        digest.update(part)\n    return digest.digest()",
         "        digest.update(part)\n    return digest.digest()",
@@ -71,6 +77,7 @@ MUTATIONS = [
     ),
     (
         "swap the combiner's domain label",
+        "test_the_combiner_uses_the_kem_label_and_length_prefixes",
         "xzprv_pq/hybrid.py",
         "    digest.update(KEM_LABEL)",
         "    digest.update(SIGN_LABEL)",
@@ -79,6 +86,7 @@ MUTATIONS = [
     ),
     (
         "degrade the combiner to the classical half alone",
+        "test_the_combiner_uses_the_kem_label_and_length_prefixes",
         "xzprv_pq/hybrid.py",
         "    digest.update(KEM_LABEL)",
         "    return parts[0][:32]\n    digest.update(KEM_LABEL)",
@@ -89,7 +97,7 @@ MUTATIONS = [
 
 
 def apply(tree: Path, mutation) -> bool:
-    _, relative, first_old, first_new, second_old, second_new = mutation
+    _, _expected, relative, first_old, first_new, second_old, second_new = mutation
     path = tree / relative
     text = path.read_text(encoding="utf-8")
     if first_old not in text:
@@ -103,17 +111,15 @@ def apply(tree: Path, mutation) -> bool:
     return True
 
 
-def run(tree: Path) -> tuple[bool, str]:
+def run(tree: Path) -> tuple[bool, set[str]]:
     result = subprocess.run(
         [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
         cwd=tree,
         capture_output=True,
         text=True,
     )
-    if result.returncode == 0:
-        return False, ""
-    match = re.search(r"^(?:FAIL|ERROR): (\S+)", result.stderr, re.M)
-    return True, match.group(1) if match else "the suite failed"
+    failures = set(re.findall(r"^(?:FAIL|ERROR): (\S+)", result.stderr, re.M))
+    return result.returncode != 0, failures
 
 
 def baseline_ok(tree: Path) -> bool:
@@ -133,11 +139,17 @@ def main() -> int:
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp) / "tree"
             shutil.copytree(ROOT, tree, ignore=shutil.ignore_patterns("__pycache__", ".git"))
+            expected = mutation[1]
             if not apply(tree, mutation):
-                rows.append((name, "mutation did not apply", ""))
+                rows.append((name, "mutation did not apply", expected))
                 continue
-            killed, test = run(tree)
-        rows.append((name, "killed" if killed else "SURVIVED", test))
+            killed, failures = run(tree)
+        if not killed:
+            rows.append((name, "SURVIVED", expected))
+        elif expected in failures:
+            rows.append((name, "killed", expected))
+        else:
+            rows.append((name, "killed by another test", expected))
 
     width = max(len(row[0]) for row in rows)
     print(f"{'mutation':{width}}  {'result':8}  test that killed it")
@@ -145,11 +157,11 @@ def main() -> int:
         print(f"{name:{width}}  {verdict:8}  {test}")
     survivors = [row for row in rows if row[1] != "killed"]
     print()
-    print(f"{len(rows) - len(survivors)} of {len(rows)} mutations killed")
+    print(f"{len(rows) - len(survivors)} of {len(rows)} mutations killed by the test named for them")
     if survivors:
-        print("Unproven (no killing test):")
-        for name, verdict, _ in survivors:
-            print(f"  - {name}: {verdict}")
+        print("Not killed by the named test:")
+        for name, verdict, expected in survivors:
+            print(f"  - {name}: {verdict} (expected {expected})")
     return 0
 
 
