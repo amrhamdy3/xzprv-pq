@@ -1,0 +1,147 @@
+# Copyright (c) 2026 Amr Hamdy
+# SPDX-License-Identifier: MIT
+
+"""Mutation testing as evidence: break a property on purpose, name the test that dies.
+
+Run: python3 mutations.py
+
+Each mutation is applied to a copy of the tree, the whole suite runs there, and
+the first failing test is recorded. A mutation that no test kills is a property
+this repository does not actually verify, and the table says so instead of
+claiming it.
+"""
+
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+
+MUTATIONS = [
+    (
+        "drop the post-quantum shared secret from the KEM combiner",
+        "xzprv_pq/hybrid.py",
+        "        classical_ss,\n        bytes(pq_ss),\n        ciphertext.classical,",
+        "        classical_ss,\n        ciphertext.classical,",
+        "        classical_ss,\n        bytes(pq_ss),\n        ciphertext.classical,",
+        "        classical_ss,\n        ciphertext.classical,",
+    ),
+    (
+        "drop both public keys from the KEM combiner",
+        "xzprv_pq/hybrid.py",
+        "        public_key.classical,\n        public_key.post_quantum,\n    )",
+        "        b\"\",\n        b\"\",\n    )",
+        "        classical_pk,\n        secret_key.post_quantum_public,\n    )",
+        "        b\"\",\n        b\"\",\n    )",
+    ),
+    (
+        "drop both public keys from the signed digest",
+        "xzprv_pq/hybrid.py",
+        "    for part in (public_key.classical, public_key.post_quantum, message):",
+        "    for part in (message,):",
+        None,
+        None,
+    ),
+    (
+        "skip the post-quantum signature half",
+        "xzprv_pq/hybrid.py",
+        "    try:\n        accepted = ml_dsa_65.verify(",
+        "    return True\n    try:\n        accepted = ml_dsa_65.verify(",
+        None,
+        None,
+    ),
+    (
+        "skip the classical signature half",
+        "xzprv_pq/hybrid.py",
+        "    bound = _bound_message(public_key, message)\n",
+        "    bound = _bound_message(public_key, message)\n    return ml_dsa_65.verify(public_key.post_quantum, bound, signature.post_quantum) is not False\n",
+        None,
+        None,
+    ),
+    (
+        "remove the length prefixes from the combiner",
+        "xzprv_pq/hybrid.py",
+        "        digest.update(len(part).to_bytes(4, \"big\"))\n        digest.update(part)\n    return digest.digest()",
+        "        digest.update(part)\n    return digest.digest()",
+        None,
+        None,
+    ),
+    (
+        "swap the combiner's domain label",
+        "xzprv_pq/hybrid.py",
+        "    digest.update(KEM_LABEL)",
+        "    digest.update(SIGN_LABEL)",
+        None,
+        None,
+    ),
+    (
+        "degrade the combiner to the classical half alone",
+        "xzprv_pq/hybrid.py",
+        "    digest.update(KEM_LABEL)",
+        "    return parts[0][:32]\n    digest.update(KEM_LABEL)",
+        None,
+        None,
+    ),
+]
+
+
+def apply(tree: Path, mutation) -> bool:
+    _, relative, first_old, first_new, second_old, second_new = mutation
+    path = tree / relative
+    text = path.read_text(encoding="utf-8")
+    if first_old not in text:
+        return False
+    text = text.replace(first_old, first_new, 1)
+    if second_old is not None:
+        if second_old not in text:
+            return False
+        text = text.replace(second_old, second_new, 1)
+    path.write_text(text, encoding="utf-8")
+    return True
+
+
+def run(tree: Path) -> tuple[bool, str]:
+    result = subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+        cwd=tree,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode == 0:
+        return False, ""
+    match = re.search(r"^(?:FAIL|ERROR): (\S+)", result.stderr, re.M)
+    return True, match.group(1) if match else "the suite failed"
+
+
+def main() -> int:
+    rows = []
+    for mutation in MUTATIONS:
+        name = mutation[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "tree"
+            shutil.copytree(ROOT, tree, ignore=shutil.ignore_patterns("__pycache__", ".git"))
+            if not apply(tree, mutation):
+                rows.append((name, "mutation did not apply", ""))
+                continue
+            killed, test = run(tree)
+        rows.append((name, "killed" if killed else "SURVIVED", test))
+
+    width = max(len(row[0]) for row in rows)
+    print(f"{'mutation':{width}}  {'result':8}  test that killed it")
+    for name, verdict, test in rows:
+        print(f"{name:{width}}  {verdict:8}  {test}")
+    survivors = [row for row in rows if row[1] != "killed"]
+    print()
+    print(f"{len(rows) - len(survivors)} of {len(rows)} mutations killed")
+    if survivors:
+        print("Unproven (no killing test):")
+        for name, verdict, _ in survivors:
+            print(f"  - {name}: {verdict}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
