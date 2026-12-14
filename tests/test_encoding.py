@@ -41,11 +41,22 @@ class RoundTripTests(unittest.TestCase):
         key, _secret = hybrid.kem_generate()
         self.assertEqual(encoding.decode_kem_public(encoding.encode_kem_public(key)), key)
 
-    def test_the_bytes_start_with_the_version_and_the_algorithm_identifiers(self) -> None:
+    def test_the_bytes_start_with_the_version_the_type_and_the_algorithms(self) -> None:
         data = encoding.encode_signing_public(signing_public())
         self.assertEqual(data[0], encoding.VERSION)
-        self.assertEqual(int.from_bytes(data[1:3], "big"), encoding.ALG_ED25519)
-        self.assertEqual(int.from_bytes(data[3:5], "big"), encoding.ALG_ML_DSA_65)
+        self.assertEqual(data[1], encoding.TYPE_SIGNING_PUBLIC)
+        self.assertEqual(int.from_bytes(data[2:4], "big"), encoding.ALG_ED25519)
+        self.assertEqual(int.from_bytes(data[40:42], "big"), encoding.ALG_ML_DSA_65)
+
+    def test_the_encoded_sizes_are_the_published_ones(self) -> None:
+        kem = hybrid.KemPublicKey(classical=b"c" * 32, post_quantum=b"p" * 1184)
+        ct = hybrid.KemCiphertext(classical=b"c" * 32, post_quantum=b"p" * 1088)
+        key = signing_public()
+        signature = hybrid.Signature(classical=b"s" * 64, post_quantum=b"q" * 3309)
+        self.assertEqual(len(encoding.encode_kem_public(kem)), 1230)
+        self.assertEqual(len(encoding.encode_kem_ciphertext(ct)), 1134)
+        self.assertEqual(len(encoding.encode_signing_public(key)), 1998)
+        self.assertEqual(len(encoding.encode_signature(signature)), 3387)
 
 
 class RefusalTests(unittest.TestCase):
@@ -80,6 +91,21 @@ class RefusalTests(unittest.TestCase):
         broken[5:9] = (10_000).to_bytes(4, "big")
         with self.assertRaises(ValueError):
             encoding.decode_signing_public(bytes(broken))
+
+    def test_a_signature_does_not_parse_as_a_signing_public_key(self) -> None:
+        signature = hybrid.Signature(classical=b"s" * 64, post_quantum=b"q" * 3309)
+        with self.assertRaises(ValueError):
+            encoding.decode_signing_public(encoding.encode_signature(signature))
+
+    def test_a_signing_public_key_does_not_parse_as_a_signature(self) -> None:
+        with self.assertRaises(ValueError):
+            encoding.decode_signature(encoding.encode_signing_public(signing_public()))
+
+    def test_a_component_of_the_wrong_length_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            encoding.encode_signing_public(
+                hybrid.SigningPublicKey(classical=b"e" * 31, post_quantum=b"m" * 1952)
+            )
 
     def test_too_short_a_blob_is_refused(self) -> None:
         with self.assertRaises(ValueError):
