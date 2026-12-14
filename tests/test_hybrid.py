@@ -76,12 +76,31 @@ class HybridKemTests(unittest.TestCase):
         public_key, secret_key = hybrid.kem_generate()
         _other_public, other_secret = hybrid.kem_generate()
         ciphertext, sender_secret = hybrid.kem_encapsulate(public_key)
+        # Same post-quantum half, different classical half: if the classical
+        # public key were not in the transcript, this would return the secret.
         swapped = hybrid.KemSecretKey(
             classical=other_secret.classical,
             post_quantum=secret_key.post_quantum,
             post_quantum_public=secret_key.post_quantum_public,
         )
         self.assertNotEqual(hybrid.kem_decapsulate(swapped, ciphertext), sender_secret)
+
+    def test_a_context_longer_than_255_bytes_is_refused(self) -> None:
+        _public_key, secret_key = hybrid.sign_generate()
+        with self.assertRaises(ValueError):
+            hybrid.sign(b"payload", secret_key, b"x" * 256)
+
+    def test_a_stored_classical_public_key_that_does_not_match_is_refused(self) -> None:
+        _public_key, secret_key = hybrid.sign_generate()
+        _other_public, other_secret = hybrid.sign_generate()
+        broken = hybrid.SigningSecretKey(
+            classical=secret_key.classical,
+            post_quantum=secret_key.post_quantum,
+            classical_public=other_secret.classical_public,
+            post_quantum_public=secret_key.post_quantum_public,
+        )
+        with self.assertRaises(ValueError):
+            hybrid.sign(b"payload", broken)
 
 
 class HybridSignatureTests(unittest.TestCase):
