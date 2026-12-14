@@ -22,12 +22,12 @@ Measured on this machine (median of 200 runs, milliseconds):
 
 | operation | ms |
 | --- | --- |
-| kem keygen | 0.080 |
-| kem encapsulate | 0.116 |
-| kem decapsulate | 0.130 |
-| sign keygen | 0.218 |
-| sign | 7.182 |
-| verify | 0.240 |
+| kem keygen | 0.104 |
+| kem encapsulate | 0.156 |
+| kem decapsulate | 0.173 |
+| sign keygen | 0.281 |
+| sign | 9.955 |
+| verify | 0.323 |
 
 | object | bytes |
 | --- | --- |
@@ -36,21 +36,32 @@ Measured on this machine (median of 200 runs, milliseconds):
 | hybrid KEM ciphertext | 1120 |
 | shared secret | 32 |
 | hybrid signing public key | 1984 |
-| hybrid signing secret key | 4064 |
+| hybrid signing secret key | 6048 |
 | hybrid signature | 3373 |
 
-Signing is the expensive half: about 7 ms per signature, and 3.4 kB per
+Signing is the expensive half: about 10 ms per signature, and 3.4 kB per
 signature, against 64 bytes for Ed25519 alone. That is the real cost a wallet
-would pay.
+would pay. The signing secret key is larger than ML-DSA's own because it carries
+both public keys, which the signed digest binds.
 
-## What the tests prove
+## What the tests cover
 
-Eleven tests: KEM round trip, two encapsulations giving different secrets, a
-tampered classical ciphertext and a tampered post-quantum ciphertext both
-failing to reproduce the secret, the wrong secret key failing, signature round
-trip, a different message rejected, each half tampered rejected, another key
-rejected, and one good half not being enough (an Ed25519-valid, ML-DSA-invalid
-forgery is refused).
+Eighteen tests. The KEM: round trip, two encapsulations giving different
+secrets, a tampered classical and a tampered post-quantum ciphertext each
+failing to reproduce the secret (asserting the exception type where one is
+raised), the wrong secret key failing, and the transcript binding both public
+keys, proven by swapping one of them and watching the secret change.
+
+The signature: round trip, a different message rejected, each half tampered
+rejected, another key rejected, both directions of the one-good-half forgery,
+and the key-splice attack - one party's classical half with another party's
+post-quantum half presented as one identity - which is refused because both
+public keys are inside the signed digest. Two further tests pin the verifier's
+contract: it honours a library that returns False and a library that raises.
+
+What the tests do not cover is in the note: this is not an authenticated key
+exchange, the composite key is not certified as a unit, and nothing here is
+audited.
 
 ## What it does not prove
 
