@@ -70,6 +70,10 @@ It also measures the cost honestly: about 10 ms to sign and 0.3 ms to verify
 (median of 200 rounds on the machine this was written on), 3,373 bytes per
 signature, 1,216 bytes per KEM public key, 1,120 bytes per ciphertext.
 
+The specification is `docs/spec.md`, the conformance vectors are `vectors.json`,
+the mutation evidence is `mutations.md`, and `docs/traceability.md` maps every
+claim in this note to a file, a test or a measurement.
+
 ## What it does not do
 
 - It does not make XMR or ZEC post-quantum. Neither chain would accept these
