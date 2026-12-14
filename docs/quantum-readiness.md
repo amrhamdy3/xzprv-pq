@@ -60,8 +60,11 @@ precisely to move users toward pools built for the post-quantum path.
 ## What the prototype does, and what its tests cover
 
 This private `xzprv-pq` repository builds and measures the two primitives a post-quantum wallet path
-needs, with the property that matters most: **a hybrid must fail closed if
-either half fails**. The KEM combines X25519 and ML-KEM-768 shared secrets and
+needs, with the property that matters most, stated exactly: **the signature fails
+closed if either half fails** - one good half is never enough - while **the KEM
+does not fail closed**: a tampered ciphertext yields a different secret with no
+error signal, so a protocol built on it has to confirm the secret before it
+treats a handshake as complete. The KEM combines X25519 and ML-KEM-768 shared secrets and
 both ciphertexts and both public keys into one transcript hash, which is the
 CFRG hybrid-KEM / X-Wing shape: the secret is bound to that encapsulation, not
 only to the keys. The signature requires both Ed25519 and ML-DSA-65 to verify.
