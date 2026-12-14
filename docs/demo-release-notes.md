@@ -26,7 +26,7 @@ Which file to download:
 | Linux, x86_64 | `xzprv-pq-demo-linux-x86_64` (built on Ubuntu 22.04; needs glibc 2.35 or newer) |
 | Windows 10/11, x64 | `xzprv-pq-demo-windows-x64.exe` (unsigned: SmartScreen needs More info, then Run anyway) |
 | macOS, Apple silicon | `xzprv-pq-demo-macos-arm64` (unsigned: `xattr -d com.apple.quarantine` first, or run from source) |
-| macOS, Intel | no prebuilt binary; run the demo from source, see `DEMO.md` |
+| macOS, Intel | `xzprv-pq-demo-macos-x86_64` (same Gatekeeper note; this is the slow build, see `DEMO.md`) |
 
 Running it:
 
