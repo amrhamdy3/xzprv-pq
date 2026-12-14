@@ -33,9 +33,11 @@ Zcash: **NU8 is active on public testnet** as of 11 December 2026, and it carrie
 the first post-quantum protection on the network, as set out in ZIP 280: a new
 transparent address type secured by the hash-based Bonsai signature scheme, so
 holding funds there does not depend on elliptic curves; version 7 transactions
-with an extensible format; and Sapling closed to new funds. It is testnet only
-so far. There is nothing to install on mainnet, and the mainnet activation
-height is not set. Anyone reading this later should check the foundation's own
+with an extensible format; and Sapling closed to new funds. The mainnet activation height
+is now set: ZIP 280 was updated on 13 December 2026 (zcash/zips PR 1569) to
+activate NU8 at block **3,685,000**, expected around 03:15 UTC on 17 December
+2026 at the 25-second target spacing. I checked that against the merged pull
+request, not against a summary. Anyone reading this later should check the foundation's own
 update rather than trusting this paragraph:
 <https://zfnd.org/nu8-update/>.
 
@@ -50,13 +52,14 @@ building on top of either network should read those sources directly:
   <https://github.com/zcash/zips> for proposals (ZIP 280 is the NU8 one), plus
   <https://github.com/zcash/zcash> for implementation.
 
-Privacy upgrades in flight on both projects (ring-signature replacements and
-shielded-pool changes) are privacy work, not post-quantum work. Treating them as
-post-quantum would be a category error, and this file does not.
+On Monero the work in flight (ring-signature replacements and shielded-pool
+changes) is privacy work rather than post-quantum work. On Zcash that separation
+no longer holds: NU8 is post-quantum work, and it closes Sapling to new funds
+precisely to move users toward pools built for the post-quantum path.
 
 ## What the prototype does, and what its tests cover
 
-`xzprv-pq` builds and measures the two primitives a post-quantum wallet path
+This private `xzprv-pq` repository builds and measures the two primitives a post-quantum wallet path
 needs, with the property that matters most: **a hybrid must fail closed if
 either half fails**. The KEM combines X25519 and ML-KEM-768 shared secrets and
 both ciphertexts and both public keys into one transcript hash, which is the
@@ -67,8 +70,11 @@ classical half is valid and whose post-quantum half is not must be refused, and
 so must the mirror image, and both are.
 
 It also measures the cost honestly: about 10 ms to sign and 0.3 ms to verify
-(median of 200 rounds on the machine this was written on), 3,373 bytes per
-signature, 1,216 bytes per KEM public key, 1,120 bytes per ciphertext.
+(median of 200 rounds on the machine this was written on). On the wire, in the
+canonical encoding this specification defines, a signature is 3,387 bytes, a KEM
+public key 1,230, a ciphertext 1,134 and a signing public key 1,998; the raw
+component sums are 3,373, 1,216, 1,120 and 1,984, and the difference is the
+version, type, algorithm and length bytes that make the value self-describing.
 
 The specification is `docs/spec.md`, the conformance vectors are `vectors.json`,
 the mutation evidence is `mutations.md`, and `docs/traceability.md` maps every
