@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
+from pqcrypto import InvalidSignatureError
 from pqcrypto.kem import ml_kem_768
 from pqcrypto.sign import ml_dsa_65
 
@@ -149,6 +150,8 @@ class SigningPublicKey:
 class SigningSecretKey:
     classical: bytes
     post_quantum: bytes
+    classical_public: bytes
+    post_quantum_public: bytes
 
 
 @dataclass(frozen=True)
@@ -175,18 +178,35 @@ def sign_generate() -> tuple[SigningPublicKey, SigningSecretKey]:
                 encryption_algorithm=serialization.NoEncryption(),
             ),
             post_quantum=bytes(pq_sk),
+            classical_public=classical_pk,
+            post_quantum_public=bytes(pq_pk),
         ),
     )
 
 
-def _bound_message(message: bytes) -> bytes:
-    return hashlib.sha256(SIGN_LABEL + message).digest()
+def _bound_message(public_key: SigningPublicKey, message: bytes) -> bytes:
+    """One digest over the label, both public keys and the message.
+
+    Binding the keys is what stops a spliced composite key: without them,
+    someone holding one half of Alice's key pair and the other half of Mallory's
+    could present the pair as a single identity and reuse a signature from each.
+    """
+
+    digest = hashlib.sha256()
+    digest.update(SIGN_LABEL)
+    for part in (public_key.classical, public_key.post_quantum, message):
+        digest.update(len(part).to_bytes(4, "big"))
+        digest.update(part)
+    return digest.digest()
 
 
 def sign(message: bytes, secret_key: SigningSecretKey) -> Signature:
     """Sign with both halves over the same bound message."""
 
-    bound = _bound_message(message)
+    own_key = SigningPublicKey(
+        classical=secret_key.classical_public, post_quantum=secret_key.post_quantum_public
+    )
+    bound = _bound_message(own_key, message)
     classical = ed25519.Ed25519PrivateKey.from_private_bytes(
         secret_key.classical
     ).sign(bound)
@@ -197,7 +217,7 @@ def sign(message: bytes, secret_key: SigningSecretKey) -> Signature:
 def verify(public_key: SigningPublicKey, message: bytes, signature: Signature) -> bool:
     """Both halves must verify. One good half is not enough."""
 
-    bound = _bound_message(message)
+    bound = _bound_message(public_key, message)
     # The exceptions are named rather than caught broadly: a malformed key or
     # signature length is a refusal, and anything else is a bug that should not
     # be swallowed as a verification failure.
@@ -208,10 +228,13 @@ def verify(public_key: SigningPublicKey, message: bytes, signature: Signature) -
     except (InvalidSignature, ValueError, TypeError):
         return False
     try:
-        ml_dsa_65.verify(public_key.post_quantum, bound, signature.post_quantum)
-    except (InvalidSignature, ValueError, TypeError):
+        accepted = ml_dsa_65.verify(public_key.post_quantum, bound, signature.post_quantum)
+    except (InvalidSignature, InvalidSignatureError, ValueError, TypeError):
         return False
-    return True
+    # pqcrypto 1.0.0 returns None on success and raises InvalidSignatureError on
+    # failure, so both contracts are honoured here: a raise is a refusal, an
+    # explicit False is a refusal, and only "no exception and not False" passes.
+    return accepted is not False
 
 
 def sizes() -> dict[str, int]:
@@ -225,6 +248,7 @@ def sizes() -> dict[str, int]:
         "kem_ciphertext": len(ct.to_bytes()),
         "kem_shared_secret": len(secret),
         "signing_public_key": len(spk.to_bytes()),
-        "signing_secret_key": len(ssk.classical) + len(ssk.post_quantum),
+        "signing_secret_key": len(ssk.classical) + len(ssk.post_quantum)
+        + len(ssk.classical_public) + len(ssk.post_quantum_public),
         "signature": len(sig.to_bytes()),
     }
