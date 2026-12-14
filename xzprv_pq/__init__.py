@@ -8,4 +8,6 @@ the shape a post-quantum wallet would need, with tests and a benchmark, and it
 is not a security claim about any wallet.
 """
 
+__version__ = "0.1.0"
+
 __all__ = ["encoding", "hybrid"]
