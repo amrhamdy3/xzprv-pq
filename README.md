@@ -52,10 +52,10 @@ both public keys, which the signed digest binds.
 ## Trial demo builds
 
 Prebuilt trial binaries for Linux, Windows and macOS are attached to the
-`v0.1.0-demo.2` release, each built and run on its own operating system by
+`v0.1.0-demo.3` release, each built and run on its own operating system by
 `.github/workflows/demo-builds.yml`, with SHA-256 checksums listed beside them.
 `DEMO.md` has the per-OS run steps, the expected output and what to send back if
-one fails. The binaries run the same five checks as the demo below, frozen with
+one fails. The binaries run the same eight checks as the demo below, frozen with
 PyInstaller; they are not a wallet and hold no funds.
 
 ## Read the specification
