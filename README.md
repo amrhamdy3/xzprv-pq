@@ -60,8 +60,27 @@ Prebuilt trial binaries for Linux, Windows and macOS are attached to the
 each built and run on its own operating system by
 `.github/workflows/demo-builds.yml`, with SHA-256 checksums listed beside them.
 `DEMO.md` has the per-OS run steps, the expected output, what each check proves
-and what to send back if one fails. The binaries run the same eight checks as the
+and what to send back if one fails. The binaries run the same ten checks as the
 demo below, frozen with PyInstaller; they are not a wallet and hold no funds.
+
+## Sealed wallet files and backups
+
+`xzprv_pq/vault.py` seals a wallet file or a backup to a hybrid public key:
+X25519 with ML-KEM-768 for the key agreement, HKDF-SHA256 to derive an AES-256-GCM
+key, and the header authenticated as associated data. `docs/vault.md` is the
+format, and the module docstring is enough to implement it. A sealed container is
+2,412 bytes larger than the file it carries: 1,230 for the KEM public key, 1,134
+for the ciphertext, and the rest for the header and the GCM tag.
+
+The claim, stated so it can be checked: a backup sealed this way does not open
+for an attacker who keeps a copy and later breaks X25519, because the key also
+needs the ML-KEM-768 half. Two tests drive that case, one in the unit suite with
+the attacker's secret in hand and one in the demo.
+
+The claim it does not make: this is not a post-quantum wallet. Monero mainnet
+accepts Ed25519 signatures only and rejects a post-quantum signature, so no
+wallet can spend with one. A file encrypted from a passphrase also gains nothing
+here, because that key is attacked by guessing the passphrase.
 
 ## Read the specification
 
@@ -75,7 +94,7 @@ a test or a measurement.
 
 ## What the tests cover
 
-Fifty-two tests. The KEM: round trip, two encapsulations giving different
+Seventy-eight tests. The KEM: round trip, two encapsulations giving different
 secrets, a tampered classical and a tampered post-quantum ciphertext each
 failing to reproduce the secret (asserting the exception type where one is
 raised), the wrong secret key failing, and the transcript binding both public
@@ -93,6 +112,19 @@ contract: it honours a library that returns False and a library that raises.
 What the tests do not cover is in the note: this is not an authenticated key
 exchange, the composite key is not certified as a unit, and nothing here is
 audited.
+
+The sealed container: a wallet file and a backup each round trip byte for byte,
+an empty file round trips, two seals of the same file differ, the container
+carries no part of the plaintext, the header lengths match the composite
+encoding, and a sealed file round trips through the filesystem. Fourteen
+refusals then drive it: a flipped ciphertext byte, a flipped tag byte, a flipped
+nonce, a relabelled kind, a truncated container at four cut points, a trailing
+byte, a bad magic, an unknown version, an unknown AEAD identifier, an unknown
+kind, a wrong recipient key, a wallet container opened as a backup, a
+mislabelled algorithm inside the composite encoding, and a classical half
+rewritten with an X25519 key the attacker holds the secret for. That last one is
+the harvest-now-decrypt-later case: the rewrite is a valid encoding and it still
+does not open, because the key also needs the ML-KEM half.
 
 ## What it does not prove
 
