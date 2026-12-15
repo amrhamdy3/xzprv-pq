@@ -11,7 +11,7 @@ exits. Nothing it does touches a network.
 
 Each binary is built on the operating system it is published for, and the CI job
 that builds it then runs it on that same machine and requires the line
-`DEMO RESULT: PASS (8 of 8 checks)` in the output. A green build means the
+`DEMO RESULT: PASS (10 of 10 checks)` in the output. A green build means the
 artifact actually ran where it was built. The workflow is
 `.github/workflows/demo-builds.yml`; every run and its smoke-test output are
 under the repository's Actions tab.
@@ -114,7 +114,7 @@ running the demo from source with the four commands in the next section.
 
 ## What you should see
 
-Eight checks, each with a PASS, and a final verdict:
+Ten checks, each with a PASS, and a final verdict:
 
 ```
 ==============================================================
@@ -130,23 +130,25 @@ Eight checks, each with a PASS, and a final verdict:
  memory and are gone when this program exits.
 ==============================================================
 
-[1/8] hybrid KEM keygen and agree (X25519 + ML-KEM-768)            PASS  32-byte secret, both sides equal
-[2/8] tampered KEM ciphertext refused                              PASS  both halves rejected
-[3/8] KEM ciphertext spliced from two sessions refused             PASS  spliced ciphertext gives neither session's secret
-[4/8] published KEM vector reproduces (ciphertexts in transcript)  PASS  published vector reproduces: both ciphertexts and both keys are in the transcript
-[5/8] hybrid signature sign and verify (Ed25519 + ML-DSA-65)       PASS  3373-byte signature, verifies and stays bound to its message
-[6/8] tampered signature refused                                   PASS  both halves rejected
-[7/8] spliced composite signing key refused                        PASS  spliced composite key and paired signatures refused
-[8/8] measured sizes match the specification                       PASS  encoded KEM key 1230 B, ciphertext 1134 B, signature 3387 B
+[1/10] hybrid KEM keygen and agree (X25519 + ML-KEM-768)            PASS  32-byte secret, both sides equal
+[2/10] tampered KEM ciphertext refused                              PASS  both halves rejected
+[3/10] KEM ciphertext spliced from two sessions refused             PASS  spliced ciphertext gives neither session's secret
+[4/10] published KEM vector reproduces (ciphertexts in transcript)  PASS  published vector reproduces: both ciphertexts and both keys are in the transcript
+[5/10] hybrid signature sign and verify (Ed25519 + ML-DSA-65)       PASS  3373-byte signature, verifies and stays bound to its message
+[6/10] tampered signature refused                                   PASS  both halves rejected
+[7/10] spliced composite signing key refused                        PASS  spliced composite key and paired signatures refused
+[8/10] measured sizes match the specification                       PASS  encoded KEM key 1230 B, ciphertext 1134 B, signature 3387 B
+[9/10] sealed backup round trips to a file and back                 PASS  472 B in, 2884 B on disk, 2412 B of header and tag
+[10/10] tampered sealed backup refused                               PASS  flipped byte refused, rewritten classical half refused
 
 environment: <your OS and machine>, Python <version>, 64-bit
 build: xzprv-pq 0.1.0, tag v0.1.0-demo.3, commit <the same commit as the banner>
 
-DEMO RESULT: PASS (8 of 8 checks)
+DEMO RESULT: PASS (10 of 10 checks)
 Trial build of a prototype. Not a wallet. It holds no funds.
 ```
 
-The exact machine, Python version and timings differ per build; the eight PASS
+The exact machine, Python version and timings differ per build; the ten PASS
 lines, the commit in the banner and the final verdict do not.
 
 ## What it does
@@ -171,6 +173,12 @@ lines, the commit in the banner and the final verdict do not.
   check requires the verifier to say no.
 - Measures the encoded sizes and compares them with the numbers in
   `docs/spec.md`, which also proves the binary is running the real primitives.
+- Seals a throwaway backup to a hybrid key, writes it to a temporary file, reads
+  it back and compares it with what went in: the path a backup actually takes.
+- Flips a byte in that sealed container, then rewrites its classical half with a
+  well-formed X25519 public key of its own, and requires both to be refused. The
+  second is the case a backup needs: an attacker who breaks X25519 can produce
+  that half, and the container still must not open.
 
 ## What a PASS proves, and what it does not
 
