@@ -20,8 +20,10 @@ from __future__ import annotations
 import base64
 import platform
 import sys
+import tempfile
+from pathlib import Path
 
-from . import __version__, hybrid
+from . import __version__, encoding, hybrid, vault
 
 try:  # written by the build job; absent when this runs from a source checkout
     from ._buildinfo import COMMIT as BUILD_COMMIT, TAG as BUILD_TAG
@@ -64,9 +66,11 @@ FOOTER = """\
  What just happened: this build made a throwaway hybrid key,
  agreed a secret with itself, spliced two identities and two
  ciphertexts together and watched the library refuse them,
- signed a fixed message, and reproduced the published
- conformance vector from its ciphertext alone. Nothing was
- saved and nothing touched a network.
+ signed a fixed message, reproduced the published conformance
+ vector from its ciphertext alone, and sealed a throwaway
+ backup to a hybrid key, read it back and watched a tampered
+ one refused. The only file written was a temporary one, deleted
+ in the same run, and nothing touched a network.
 --------------------------------------------------------------"""
 
 
@@ -256,6 +260,75 @@ def check_sizes() -> str:
     return "encoded KEM key 1230 B, ciphertext 1134 B, signature 3387 B"
 
 
+def check_vault_roundtrip() -> str:
+    """A backup sealed to a hybrid key comes back byte for byte.
+
+    This is the shipped path, not a branch of it: the container is written to a
+    file, read back, and compared with what went in. The recipient key is made
+    in memory for this run and is gone when the program exits.
+    """
+
+    public_key, secret_key = hybrid.kem_generate()
+    payload = b'{"wallet":"a throwaway test file","note":"not a real seed"}' * 8
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "backup.xzpq"
+        written = vault.seal_file(path, payload, public_key, vault.KIND_BACKUP)
+        recovered = vault.open_file(path, secret_key, vault.KIND_BACKUP)
+    if recovered != payload:
+        raise DemoFailure("the sealed backup did not come back byte for byte")
+    if written["overhead_bytes"] != vault.overhead_bytes():
+        raise DemoFailure("the container overhead is not the documented constant")
+    return (
+        f"{written['plaintext_bytes']} B in, {written['container_bytes']} B on disk, "
+        f"{vault.overhead_bytes()} B of header and tag"
+    )
+
+
+def check_vault_tamper() -> str:
+    """A changed byte, and a rewritten classical half, are both refused.
+
+    The second case is the one that matters for a backup somebody else keeps:
+    an attacker who breaks X25519 can produce a well-formed classical component
+    of its own choosing, and the container must still not open, because the key
+    also needs the ML-KEM half. This check only needs a well-formed X25519
+    public key to show the refusal; the unit suite drives the same case with the
+    attacker's secret in hand.
+    """
+
+    public_key, secret_key = hybrid.kem_generate()
+    payload = b"a backup somebody else would like to read"
+    container = vault.seal(payload, public_key, vault.KIND_BACKUP)
+
+    flipped = bytearray(container)
+    flipped[vault.HEADER_LENGTH + 4] ^= 0x01
+    try:
+        vault.open(bytes(flipped), secret_key)
+    except vault.VaultError:
+        pass
+    else:
+        raise DemoFailure("a flipped ciphertext byte still opened")
+
+    parsed = vault.parse_header(container)
+    attacker_public = hybrid.kem_generate()[0].classical
+    rewritten = encoding.encode_kem_ciphertext(
+        hybrid.KemCiphertext(
+            classical=attacker_public,
+            post_quantum=parsed["kem_ciphertext"].post_quantum,
+        )
+    )
+    start = vault.HEADER_LENGTH - vault.NONCE_SIZE - len(rewritten)
+    rebuilt = (
+        container[:start] + rewritten + container[vault.HEADER_LENGTH - vault.NONCE_SIZE :]
+    )
+    if len(rebuilt) != len(container):
+        raise DemoFailure("the rewrite changed the container length, so it proves nothing")
+    try:
+        vault.open(rebuilt, secret_key)
+    except vault.VaultError:
+        return "flipped byte refused, rewritten classical half refused"
+    raise DemoFailure("a rewritten classical half still opened")
+
+
 CHECKS = (
     ("hybrid KEM keygen and agree (X25519 + ML-KEM-768)", check_kem_roundtrip),
     ("tampered KEM ciphertext refused", check_kem_tamper),
@@ -265,6 +338,8 @@ CHECKS = (
     ("tampered signature refused", check_sign_tamper),
     ("spliced composite signing key refused", check_spliced_signing_key),
     ("measured sizes match the specification", check_sizes),
+    ("sealed backup round trips to a file and back", check_vault_roundtrip),
+    ("tampered sealed backup refused", check_vault_tamper),
 )
 
 
