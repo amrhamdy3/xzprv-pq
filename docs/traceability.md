@@ -15,6 +15,10 @@ rather than left standing.
 | about 10 ms to sign and 0.3 ms to verify | `bench.py`, median of 200 rounds after warmup; the table in `README.md` is that run |
 | the encoded sizes are 1,230 / 1,134 / 1,998 / 3,387 bytes | `encoding.py` `COMPONENT_LENGTHS`; `test_the_encoded_sizes_are_the_published_ones`; `hybrid.sizes()` reports both raw and encoded |
 | 3,373-byte signature, 1,216-byte KEM public key, 1,120-byte ciphertext | `hybrid.sizes()`, `bench.py`, `vectors.json` `sizes` |
+| a sealed backup opens only with both halves of the key agreement | `xzprv_pq/vault.py` (`open`); `test_a_rewritten_classical_half_does_not_open`, which drives it with the attacker's X25519 secret in hand; the demo's tenth check |
+| a changed byte anywhere in a sealed container is refused | `xzprv_pq/vault.py` (`parse_header`, then the AEAD); `tests/test_vault.py`, fourteen refusal tests covering the ciphertext, the tag, the nonce, the kind, truncation, the magic, the version, the algorithm identifiers, the recipient key and a relabelled header |
+| a sealed container costs 2,412 bytes over the file it carries | `vault.overhead_bytes()`; `test_the_overhead_is_the_documented_constant`; `docs/vault.md` section 3 |
+| ML-KEM adds nothing to a passphrase-encrypted file | `xzprv_pq/vault.py` module docstring and `docs/vault.md` section 1: the gain is specific to a backup sealed to a public key, and the module does not implement a passphrase path at all |
 | it is not wired to any wallet key, seed, address or transaction | nothing in the public XZprv repository imports this package; `make security` scans for secrets |
 | the primitives come from pqcrypto 1.0.0 and cryptography 51.0.1 | `pyproject.toml`; the pqcrypto wheel hash is recorded in `docs/quantum-readiness.md` |
 | the pinned wheel implements ML-KEM-768 and not an older Kyber draft | the package's own identification: `ALGORITHM == "MlKem768"` and the FIPS 203 sizes. Sizes alone cannot distinguish the two, which the note says |
