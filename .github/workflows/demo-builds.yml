@@ -3,7 +3,7 @@
 #
 # One trial demo binary per operating system. Each job builds the binary on that
 # operating system, runs the test suite there, then runs the built binary itself
-# and requires "DEMO RESULT: PASS (8 of 8 checks)" in its output. A green job
+# and requires "DEMO RESULT: PASS (10 of 10 checks)" in its output. A green job
 # therefore means the artifact ran on the OS it is published for.
 #
 # Every binary is stamped before it is built: the build writes the commit SHA and
@@ -115,7 +115,7 @@ jobs:
         run: |
           set -o pipefail
           "./xzprv-pq-demo-${{ matrix.label }}${{ matrix.exe }}" | tee "smoke-${{ matrix.label }}.txt"
-          grep -q "DEMO RESULT: PASS (8 of 8 checks)" "smoke-${{ matrix.label }}.txt"
+          grep -q "DEMO RESULT: PASS (10 of 10 checks)" "smoke-${{ matrix.label }}.txt"
           grep -q "$COMMIT" "smoke-${{ matrix.label }}.txt"
 
       - name: Put the smoke-test output on the run summary
