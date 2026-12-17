@@ -1,7 +1,7 @@
 Trial demo builds of the post-quantum prototype, for Linux, Windows and macOS.
 
 **This is a trial build of a research prototype. It is not a wallet. It holds no
-funds and no keys, and it cannot send, receive or store XMR or ZEC.** Every key
+funds and no keys, and it cannot send, receive or store any funds.** Every key
 it makes lives in memory and is gone when the program exits. It writes no files
 and opens no network connections. It is not audited.
 
