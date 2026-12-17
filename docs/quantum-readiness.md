@@ -1,8 +1,8 @@
 # Quantum readiness
 
 What a quantum computer would actually break, what a privacy coin has to worry
-about beyond theft, what Monero and Zcash are doing, and what this prototype
-does and does not change.
+about beyond theft, what Monero is doing about it, and what this prototype does
+and does not change.
 
 ## What breaks
 
@@ -25,41 +25,13 @@ everything already recorded. That is **harvest now, decrypt later**: the loss is
 retroactive privacy, and it happens even if every coin is spent safely before
 the machine exists. A wallet that only worries about theft misses this entirely.
 
-## Where Monero and Zcash actually are
-
-Zcash is further along than most summaries suggest, and Monero is not.
-
-Zcash: **NU8 is active on public testnet** as of 11 December 2026, and it carries
-the first post-quantum protection on the network, as set out in ZIP 280: a new
-transparent address type secured by the hash-based Bonsai signature scheme, so
-holding funds there does not depend on elliptic curves; version 7 transactions
-with an extensible format; and Sapling closed to new funds. The mainnet activation height
-is now set: ZIP 280 was updated on 13 December 2026 (zcash/zips PR 1569) to
-activate NU8 at block **3,685,000**, expected around 03:15 UTC on 17 December
-2026 at the 25-second target spacing. I checked that against the merged pull
-request, not against a summary. Anyone reading this later should check the foundation's own
-update rather than trusting this paragraph:
-<https://zfnd.org/nu8-update/>.
-
-Monero: no post-quantum signatures or key exchange are activated, and the work is
-published through the project's own channels rather than a vendor claim. Anyone
-building on top of either network should read those sources directly:
-
-- Monero: <https://www.getmonero.org> and the repository
-  <https://github.com/monero-project/monero> (the research side is published by
-  the Monero Research Lab).
-- Zcash: <https://zips.z.cash> and the repository
-  <https://github.com/zcash/zips> for proposals (ZIP 280 is the NU8 one), plus
-  <https://github.com/zcash/zcash> for implementation.
-
-On Monero the work in flight (ring-signature replacements and shielded-pool
-changes) is privacy work rather than post-quantum work. On Zcash that separation
-no longer holds: NU8 is post-quantum work, and it closes Sapling to new funds
-precisely to move users toward pools built for the post-quantum path.
+Everything in this note is about Monero. Nothing here makes Monero post-quantum: the
+signatures and the key agreement in this prototype are not what Monero mainnet
+verifies, and no network would accept these signatures today.
 
 ## What the prototype does, and what its tests cover
 
-This private `xzprv-pq` repository builds and measures the two primitives a post-quantum wallet path
+This public `xzprv-pq` repository builds and measures the two primitives a post-quantum wallet path
 needs, with the property that matters most, stated exactly: **the signature fails
 closed if either half fails** - one good half is never enough - while **the KEM
 does not fail closed**: a tampered ciphertext yields a different secret with no
