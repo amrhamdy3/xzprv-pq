@@ -54,7 +54,7 @@ def banner() -> str:
 --------------------------------------------------------------
  This is a trial build of a research prototype. It is NOT a
  wallet. It holds no funds and no keys. It cannot send,
- receive or store XMR or ZEC. The keys below exist only in
+ receive or store any funds. The keys below exist only in
  memory and are gone when this program exits.
 =============================================================="""
 
