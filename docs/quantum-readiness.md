@@ -85,8 +85,8 @@ claim in this note to a file, a test or a measurement.
 
 ## What it does not do
 
-- It does not make XMR or ZEC post-quantum. Neither chain would accept these
-  signatures, and no address format in either network carries them.
+- It does not make Monero post-quantum. No network would accept these
+  signatures, and no address format carries them.
 - - Verification proves each half for the pair it is handed, which is not proof
   that the pair is one identity. A composite public key must be certified as a
   unit, bound into an address or a signed statement naming both halves; this
@@ -141,8 +141,8 @@ answers available now:
 
 ## Not solved
 
-- No post-quantum wallet exists here, and none can exist on XMR or ZEC until
-  those networks carry the primitives.
+- No post-quantum wallet exists here, and none can exist on Monero until
+  the network carries the primitives.
 - The harvest-now-decrypt-later exposure of already-recorded chain data is not
   mitigated by anything in this repository.
 - Key migration is described, not implemented, and it cannot be implemented in a

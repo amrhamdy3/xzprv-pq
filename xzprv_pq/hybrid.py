@@ -4,7 +4,7 @@
 """Hybrid post-quantum primitives: classical plus ML-KEM and ML-DSA.
 
 EXPERIMENTAL. This module is a prototype of the shape a post-quantum wallet
-would need, not a security claim about any wallet. It never touches XMR or ZEC
+would need, not a security claim about any wallet. It never touches wallet
 keys, addresses or funds, and nothing in the public XZprv repository imports it.
 
 The rule a hybrid scheme has to keep: the combined secret must be at least as

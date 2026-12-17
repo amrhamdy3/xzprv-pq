@@ -6,7 +6,7 @@ installing Python.
 
 **Read this first.** These are trial builds of a research prototype. This is not
 a wallet. It holds no funds and no keys, and it cannot send, receive or store
-XMR or ZEC. Every key it makes exists only in memory and is gone when the program
+any funds. Every key it makes exists only in memory and is gone when the program
 exits. Nothing it does touches a network.
 
 Each binary is built on the operating system it is published for, and the CI job
@@ -126,7 +126,7 @@ Eight checks, each with a PASS, and a final verdict:
 --------------------------------------------------------------
  This is a trial build of a research prototype. It is NOT a
  wallet. It holds no funds and no keys. It cannot send,
- receive or store XMR or ZEC. The keys below exist only in
+ receive or store any funds. The keys below exist only in
  memory and are gone when this program exits.
 ==============================================================
 
@@ -204,7 +204,7 @@ What a PASS does not prove:
   specific behaviours hold in this build.
 - Checks 3 and 7 are single experiments, not proofs. They show the attack this
   demo implements is refused; they cannot show that no other attack exists.
-- It does not prove that XMR or ZEC are post-quantum, or that this hybrid is what
+- It does not prove that Monero is post-quantum, or that this hybrid is what
   a wallet should ship. `docs/quantum-readiness.md` says what it does and does
   not prove.
 - It is not constant-time by claim, and no timing measurements are made.
@@ -212,7 +212,7 @@ What a PASS does not prove:
 ## What it does not do
 
 - It is not a wallet and not a security claim. No wallet code is involved.
-- It never creates, reads, stores or spends XMR or ZEC keys or funds.
+- It never creates, reads, stores or spends wallet keys or funds.
 - It writes no files and makes no network connections.
 
 ## If it fails

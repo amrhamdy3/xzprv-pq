@@ -5,7 +5,7 @@ for key agreement, Ed25519 with ML-DSA-65 for signatures, both combined so a
 break of either half does not hand over the whole secret.
 
 **This is not a wallet. It holds no funds and no keys, and it is not a security
-claim.** It never touches XMR or ZEC keys, addresses or funds. It exists to
+claim.** It never touches wallet keys, addresses or funds. It exists to
 show, with tests and numbers, what a post-quantum path would cost and where it
 would sit in a wallet that is not post-quantum today. It is an unfinished
 prototype: the public XZprv repository neither imports it nor depends on it.
@@ -97,7 +97,7 @@ audited.
 ## What it does not prove
 
 See [docs/quantum-readiness.md](docs/quantum-readiness.md). Short version: this
-does not make XMR or ZEC post-quantum, it is not wired to any wallet key, and
+does not make Monero post-quantum, it is not wired to any wallet key, and
 the primitives come from a third-party package rather than an audited wallet
 implementation.
 
