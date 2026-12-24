@@ -59,7 +59,7 @@ claim in this note to a file, a test or a measurement.
 
 - It does not make Monero post-quantum. No network would accept these
   signatures, and no address format carries them.
-- - Verification proves each half for the pair it is handed, which is not proof
+- Verification proves each half for the pair it is handed, which is not proof
   that the pair is one identity. A composite public key must be certified as a
   unit, bound into an address or a signed statement naming both halves; this
   prototype has no such encoding, so a wallet adopting it would need one.

@@ -18,8 +18,6 @@ rather than left standing.
 | it is not wired to any wallet key, seed, address or transaction | nothing in the public XZprv repository imports this package; `make security` scans for secrets |
 | the primitives come from pqcrypto 1.0.0 and cryptography 51.0.1 | `pyproject.toml`; the pqcrypto wheel hash is recorded in `docs/quantum-readiness.md` |
 | the pinned wheel implements ML-KEM-768 and not an older Kyber draft | the package's own identification: `ALGORITHM == "MlKem768"` and the FIPS 203 sizes. Sizes alone cannot distinguish the two, which the note says |
-| NU8 is active on public testnet with Bonsai signatures under ZIP 280 | <https://zfnd.org/nu8-update/>, 11 December 2026, read directly |
-| NU8 activates on mainnet at block 3,685,000, expected around 03:15 UTC on 17 December 2026 | zcash/zips pull request 1569, merged 2026-12-13T23:41:19Z, read through the GitHub API |
 | the post-quantum public half is bound into the KEM transcript by a direct test; the classical half is bound too but proven only by the conformance vector | `test_the_combined_secret_binds_the_post_quantum_public_key`; `test_the_published_ciphertext_decapsulates_to_the_published_secret` (the API cannot separate the classical half from the secret that derives it) |
 | the signature binds both public keys | `test_a_spliced_composite_key_does_not_verify`, `test_the_signed_digest_binds_the_keys_and_the_message` |
 | every mutation in `mutations.md` is killed by the test named for it | `mutations.py`, whose output is that table verbatim, and which refuses to run if the unmutated suite is not green |

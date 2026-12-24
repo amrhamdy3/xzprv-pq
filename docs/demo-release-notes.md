@@ -73,3 +73,7 @@ This release is not edited after it is published. Fixes and improvements go into
 the next demo tag.
 
 SHA-256 checksums of the published files:
+
+(The publish workflow appends the list here when it creates the release, and
+ships the same list as `SHA256SUMS.txt` beside the binaries. This file in the
+repository stops at the heading on purpose.)
