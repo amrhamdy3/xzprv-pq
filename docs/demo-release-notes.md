@@ -20,7 +20,9 @@ without trusting this text.
 What each binary does when you run it:
 
 1. Hybrid key agreement, X25519 with ML-KEM-768: generate, agree, compare both sides.
-2. Flip one bit in each half of the ciphertext and check the tampered value is refused.
+2. Flip one bit in each half of the ciphertext and check the tampered value never
+   reproduces the real secret. There is no error signal to check: a different
+   secret is the expected result, and that is what the check requires.
 3. Splice a ciphertext from two sessions to the same key and check it is not either
    session's secret.
 4. Recompute the published conformance vector from `vectors.json`: one fixed
