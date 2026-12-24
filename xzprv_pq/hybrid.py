@@ -40,12 +40,87 @@ DEFAULT_CONTEXT = b"xzprv-pq-v1"
 # failure that verification would report as a bad signature.
 MAX_CONTEXT = 253
 
+# Component sizes fixed by FIPS 203 (ML-KEM-768) and FIPS 204 (ML-DSA-65). The
+# encoding module pins the public ones; these are here because the checks below
+# read a public key out of the middle of a secret key, which only works at these
+# sizes. A different parameter set needs its own numbers, not these.
+ML_KEM_768_PUBLIC = 1184
+ML_KEM_768_SECRET = 2400
+ML_KEM_768_CIPHERTEXT = 1088
+ML_DSA_65_PUBLIC = 1952
+ML_DSA_65_SECRET = 4032
+ML_DSA_65_SIGNATURE = 3309
+X25519_PUBLIC = 32
+ED25519_PUBLIC = 32
+ED25519_SIGNATURE = 64
+# FIPS 204 puts tr = H(pk, 64) at this offset of the signing secret key.
+ML_DSA_65_TR_OFFSET = 64
 
-def _check_context(context: bytes) -> None:
+
+def _check_context(context: bytes) -> bytes:
+    """Refuse a context this implementation cannot use, and return it as bytes.
+
+    pqcrypto refuses a bytearray with a TypeError of its own, so a caller who
+    followed the type check here would meet a library error that reads like a
+    bad signature. Normalising once, here, keeps the two sides agreeing.
+    """
+
     if not isinstance(context, (bytes, bytearray)):
         raise TypeError("the context must be bytes")
     if len(context) > MAX_CONTEXT:
         raise ValueError(f"a context string may be at most {MAX_CONTEXT} bytes")
+    return bytes(context)
+
+
+def _ml_kem_public_inside(secret: bytes) -> bytes:
+    """The ML-KEM public key stored inside a FIPS 203 decapsulation key.
+
+    The layout is dkPKE || ek || H(ek) || z, so the public key sits at a fixed
+    offset from the end: 32 bytes of H(ek) and 32 bytes of z follow it. That is
+    what makes the stored copy checkable instead of trusted.
+    """
+
+    if len(secret) != ML_KEM_768_SECRET:
+        raise ValueError(
+            f"an ML-KEM-768 secret key must be {ML_KEM_768_SECRET} bytes, "
+            f"got {len(secret)}"
+        )
+    offset = ML_KEM_768_SECRET - ML_KEM_768_PUBLIC - 64
+    return secret[offset : offset + ML_KEM_768_PUBLIC]
+
+
+def _ml_dsa_public_digest(public: bytes) -> bytes:
+    """The 64-byte digest of the public key that FIPS 204 stores in its secret key."""
+
+    return hashlib.shake_256(public).digest(ML_DSA_65_TR_OFFSET)
+
+
+def _check_signing_public_matches(secret_key: SigningSecretKey) -> None:
+    """Refuse a signing secret key whose stored post-quantum public half is not its own.
+
+    The classical half is checked the same way in `sign`, by deriving it from the
+    classical secret. Without this the mismatch fails silently: the signature is
+    made over a public key that is not the signer's, so it never verifies, and
+    nothing raises to say why.
+    """
+
+    if len(secret_key.post_quantum) != ML_DSA_65_SECRET:
+        raise ValueError(
+            f"an ML-DSA-65 secret key must be {ML_DSA_65_SECRET} bytes, "
+            f"got {len(secret_key.post_quantum)}"
+        )
+    if len(secret_key.post_quantum_public) != ML_DSA_65_PUBLIC:
+        raise ValueError(
+            f"an ML-DSA-65 public key must be {ML_DSA_65_PUBLIC} bytes, "
+            f"got {len(secret_key.post_quantum_public)}"
+        )
+    stored = secret_key.post_quantum[
+        ML_DSA_65_TR_OFFSET : ML_DSA_65_TR_OFFSET + 64
+    ]
+    if stored != _ml_dsa_public_digest(secret_key.post_quantum_public):
+        raise ValueError(
+            "the stored post-quantum public key does not belong to this signing secret key"
+        )
 
 
 def _combine(*parts: bytes) -> bytes:
@@ -57,13 +132,35 @@ def _combine(*parts: bytes) -> bytes:
     return digest.digest()
 
 
+def _concat(value: str, *parts: tuple[str, bytes, int]) -> bytes:
+    """Join a composite value's halves, refusing a half of the wrong length.
+
+    This concatenation is not a wire format: `encoding` is, and it frames every
+    component with its algorithm identifier and its length. This is the form the
+    sizes and the test vectors are written in, and it must not be produced from a
+    half of the wrong length, because the result would be a prefix of a valid
+    value that a reader splitting at fixed offsets could take for one.
+    """
+
+    for label, part, expected in parts:
+        if len(part) != expected:
+            raise ValueError(
+                f"a {value} needs a {label} half of {expected} bytes, got {len(part)}"
+            )
+    return b"".join(part for _label, part, _expected in parts)
+
+
 @dataclass(frozen=True)
 class KemPublicKey:
     classical: bytes
     post_quantum: bytes
 
     def to_bytes(self) -> bytes:
-        return self.classical + self.post_quantum
+        return _concat(
+            "KEM public key",
+            ("classical", self.classical, X25519_PUBLIC),
+            ("post-quantum", self.post_quantum, ML_KEM_768_PUBLIC),
+        )
 
 
 @dataclass(frozen=True)
@@ -79,7 +176,11 @@ class KemCiphertext:
     post_quantum: bytes
 
     def to_bytes(self) -> bytes:
-        return self.classical + self.post_quantum
+        return _concat(
+            "KEM ciphertext",
+            ("classical", self.classical, X25519_PUBLIC),
+            ("post-quantum", self.post_quantum, ML_KEM_768_CIPHERTEXT),
+        )
 
 
 def kem_generate() -> tuple[KemPublicKey, KemSecretKey]:
@@ -105,8 +206,18 @@ def kem_generate() -> tuple[KemPublicKey, KemSecretKey]:
 
 
 def kem_encapsulate(public_key: KemPublicKey) -> tuple[KemCiphertext, bytes]:
-    """Encapsulate to both halves and combine them into one 32-byte secret."""
+    """Encapsulate to both halves and combine them into one 32-byte secret.
 
+    The classical half fails closed on a hostile public key: cryptography refuses
+    a low-order point. ML-KEM accepts any 1184 bytes, so the degenerate all-zero
+    half is refused here instead. The full canonicality check - every coefficient
+    below q - lives in the parser, `encoding.decode_kem_public`, because it costs
+    more than the encapsulation itself and belongs where bytes from elsewhere
+    enter.
+    """
+
+    if not any(public_key.post_quantum):
+        raise ValueError("an ML-KEM public key may not be all zeros")
     ephemeral = x25519.X25519PrivateKey.generate()
     classical_ss = ephemeral.exchange(
         x25519.X25519PublicKey.from_public_bytes(public_key.classical)
@@ -131,8 +242,27 @@ def kem_encapsulate(public_key: KemPublicKey) -> tuple[KemCiphertext, bytes]:
 
 
 def kem_decapsulate(secret_key: KemSecretKey, ciphertext: KemCiphertext) -> bytes:
-    """Recover the same combined secret. Any mismatch raises."""
+    """Recover the combined secret the sender derived, or a different one.
 
+    A tampered ciphertext does not raise. ML-KEM refuses an invalid ciphertext
+    implicitly, by returning a pseudorandom secret instead of an error, so a
+    modified ciphertext yields a different combined secret and this function has
+    no way to tell the two apart. Nothing in the return value says whether the
+    ciphertext was the sender's: a protocol built on this must confirm the
+    secret out of band, with a key confirmation message or a check value in the
+    first authenticated message, before it treats a handshake as complete. See
+    the failure behaviour in docs/spec.md section 5.
+
+    A secret key whose stored post-quantum public half is not the one inside its
+    ML-KEM secret key does raise ValueError. That is a broken key, not a
+    tampered ciphertext, and there is nothing to be gained by deriving a secret
+    that can never match the sender's.
+    """
+
+    if _ml_kem_public_inside(secret_key.post_quantum) != secret_key.post_quantum_public:
+        raise ValueError(
+            "the stored post-quantum public key does not belong to this KEM secret key"
+        )
     classical_sk = x25519.X25519PrivateKey.from_private_bytes(secret_key.classical)
     classical_ss = classical_sk.exchange(
         x25519.X25519PublicKey.from_public_bytes(ciphertext.classical)
@@ -160,7 +290,11 @@ class SigningPublicKey:
     post_quantum: bytes
 
     def to_bytes(self) -> bytes:
-        return self.classical + self.post_quantum
+        return _concat(
+            "signing public key",
+            ("classical", self.classical, ED25519_PUBLIC),
+            ("post-quantum", self.post_quantum, ML_DSA_65_PUBLIC),
+        )
 
 
 @dataclass(frozen=True)
@@ -177,7 +311,11 @@ class Signature:
     post_quantum: bytes
 
     def to_bytes(self) -> bytes:
-        return self.classical + self.post_quantum
+        return _concat(
+            "signature",
+            ("classical", self.classical, ED25519_SIGNATURE),
+            ("post-quantum", self.post_quantum, ML_DSA_65_SIGNATURE),
+        )
 
 
 def sign_generate() -> tuple[SigningPublicKey, SigningSecretKey]:
@@ -222,7 +360,8 @@ def sign(
 ) -> Signature:
     """Sign with both halves over the same bound message, under one context."""
 
-    _check_context(context)
+    context = _check_context(context)
+    _check_signing_public_matches(secret_key)
     # The stored classical public half is checked against the classical secret
     # rather than trusted: if they disagree, the signature would bind a key that
     # does not belong to the signer.
@@ -254,7 +393,7 @@ def verify(
 ) -> bool:
     """Both halves must verify. One good half is not enough."""
 
-    _check_context(context)
+    context = _check_context(context)
     bound = _bound_message(public_key, message, context)
     # The exceptions are named rather than caught broadly: a malformed key or
     # signature length is a refusal, and anything else is a bug that should not

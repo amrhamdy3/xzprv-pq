@@ -63,10 +63,10 @@ FOOTER = """\
 --------------------------------------------------------------
  What just happened: this build made a throwaway hybrid key,
  agreed a secret with itself, spliced two identities and two
- ciphertexts together and watched the library refuse them,
- signed a fixed message, and reproduced the published
- conformance vector from its ciphertext alone. Nothing was
- saved and nothing touched a network.
+ ciphertexts together and watched neither splice reproduce a
+ real secret, signed a fixed message, and reproduced the
+ published conformance vector from its ciphertext alone.
+ Nothing was saved and nothing touched a network.
 --------------------------------------------------------------"""
 
 
@@ -90,10 +90,19 @@ def check_kem_roundtrip() -> str:
 
 
 def check_kem_tamper() -> str:
-    """A flipped bit in either half of the ciphertext is refused."""
+    """A flipped bit in either half of the ciphertext never reproduces the secret.
+
+    The KEM has no error signal: ML-KEM rejects an invalid ciphertext implicitly,
+    by returning a pseudorandom secret, so the tampered ciphertext yields a
+    different combined secret rather than an exception. That is the property this
+    check holds the implementation to. A ValueError (a refused length, a
+    low-order point) is also a pass, and is reported as one. Any other exception
+    is a bug and is not caught here.
+    """
 
     public_key, secret_key = hybrid.kem_generate()
     ciphertext, sender_secret = hybrid.kem_encapsulate(public_key)
+    outcomes = []
     for half in ("classical", "post_quantum"):
         component = getattr(ciphertext, half)
         flipped = bytes([component[0] ^ 1]) + component[1:]
@@ -103,11 +112,13 @@ def check_kem_tamper() -> str:
         )
         try:
             bad = hybrid.kem_decapsulate(secret_key, tampered)
-        except Exception:
+        except ValueError:
+            outcomes.append(f"{half} refused")
             continue
         if bad == sender_secret:
             raise DemoFailure(f"a tampered {half} ciphertext still gave the real secret")
-    return "both halves rejected"
+        outcomes.append(f"{half} gives a different secret")
+    return ", ".join(outcomes)
 
 
 def check_kem_ciphertext_splice() -> str:
@@ -128,7 +139,7 @@ def check_kem_ciphertext_splice() -> str:
     )
     try:
         derived = hybrid.kem_decapsulate(secret_key, spliced)
-    except Exception as exc:  # a refusal is also a pass: the secret did not come back
+    except ValueError as exc:  # a refusal is also a pass: the secret did not come back
         return f"spliced ciphertext refused ({type(exc).__name__})"
     if derived == first_secret or derived == second_secret:
         raise DemoFailure("a ciphertext spliced from two sessions gave a real session secret")
@@ -258,8 +269,8 @@ def check_sizes() -> str:
 
 CHECKS = (
     ("hybrid KEM keygen and agree (X25519 + ML-KEM-768)", check_kem_roundtrip),
-    ("tampered KEM ciphertext refused", check_kem_tamper),
-    ("KEM ciphertext spliced from two sessions refused", check_kem_ciphertext_splice),
+    ("tampered KEM ciphertext gives a different secret", check_kem_tamper),
+    ("KEM ciphertext spliced from two sessions gives neither secret", check_kem_ciphertext_splice),
     ("published KEM vector reproduces (ciphertexts in transcript)", check_kem_vector),
     ("hybrid signature sign and verify (Ed25519 + ML-DSA-65)", check_sign_verify),
     ("tampered signature refused", check_sign_tamper),
