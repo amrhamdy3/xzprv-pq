@@ -140,7 +140,10 @@ jobs:
           name = f"xzprv-pq-demo-{os.environ['LABEL']}{os.environ['EXE']}"
           digest = hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest()
           line = f"{digest}  {name}\n"
-          pathlib.Path(f"SHA256-{os.environ['LABEL']}.txt").write_text(line)
+          # bytes, not write_text: text mode turns "\n" into "\r\n" on the
+          # Windows runner, and the publish job then carries that CR into the
+          # published SHA256SUMS.txt, where `sha256sum -c` cannot match the name.
+          pathlib.Path(f"SHA256-{os.environ['LABEL']}.txt").write_bytes(line.encode())
           print(line, end="")
           PY
 
@@ -172,7 +175,7 @@ jobs:
         shell: bash
         run: |
           cd artifacts
-          cat SHA256-*.txt | sort -k2 > SHA256SUMS.txt
+          cat SHA256-*.txt | tr -d '\r' | sort -k2 > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Assemble the release body
