@@ -170,12 +170,21 @@ they were built while this prototype still named a second chain. The source in
 this repository now says "any funds", and the next tag will print that. Neither
 build touches a wallet, a key or a network.
 
+The same applies to two check names and to the closing block. The binaries say a
+tampered ciphertext is "refused"; the source now says the tampered half "gives a
+different secret", because the KEM has no error signal to refuse with, and the
+next tag will print that. The check itself is unchanged: a flipped bit in either
+half must not reproduce the real secret.
+
 ## What it does
 
 - Generates a hybrid key agreement key: X25519 with ML-KEM-768, agrees a shared
   secret with itself and checks both sides match.
-- Flips one bit in each half of the ciphertext and checks the tampered value is
-  refused instead of silently producing a wrong secret.
+- Flips one bit in each half of the ciphertext and checks the tampered value
+  never reproduces the real secret. The KEM has no error signal, so a different
+  secret is the result to expect here, not an exception: this check is the
+  reason the specification says a protocol built on the KEM must confirm the
+  secret before it trusts a handshake.
 - Slices a ciphertext together out of two separate sessions to the same key (the
   classical half from one, the post-quantum half from the other) and checks the
   result is not either session's secret.
