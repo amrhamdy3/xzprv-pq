@@ -44,16 +44,19 @@ Download the file for your machine, plus `SHA256SUMS.txt`.
 `SHA256SUMS.txt` lists one line per file: the SHA-256 hash, two spaces, the file
 name. Check the file you downloaded against it.
 
+The list covers every file in the release, so the check has to be told to skip
+the ones you did not download.
+
 Linux (in the download folder):
 
 ```sh
-sha256sum -c SHA256SUMS.txt
+sha256sum -c --ignore-missing SHA256SUMS.txt
 ```
 
 macOS:
 
 ```sh
-shasum -a 256 -c SHA256SUMS.txt
+shasum -a 256 -c --ignore-missing SHA256SUMS.txt
 ```
 
 Windows PowerShell (prints the hash; compare it with the line in `SHA256SUMS.txt`):
@@ -62,7 +65,11 @@ Windows PowerShell (prints the hash; compare it with the line in `SHA256SUMS.txt
 Get-FileHash .\xzprv-pq-demo-windows-x64.exe -Algorithm SHA256
 ```
 
-The check reports an error if the file is not the one that was built.
+Each file you downloaded prints `OK`; a file that does not match prints `FAILED`,
+and that download is not the artifact that was built. One line of the published
+list needs the caveat: the Windows entry in `SHA256SUMS.txt` ends with a carriage
+return, so on Linux and macOS that one line is skipped rather than checked. Check
+the `.exe` on Windows with `Get-FileHash` above.
 
 ## Run it
 
@@ -126,7 +133,7 @@ Eight checks, each with a PASS, and a final verdict:
 --------------------------------------------------------------
  This is a trial build of a research prototype. It is NOT a
  wallet. It holds no funds and no keys. It cannot send,
- receive or store any funds. The keys below exist only in
+ receive or store XMR or ZEC. The keys below exist only in
  memory and are gone when this program exits.
 ==============================================================
 
@@ -139,6 +146,15 @@ Eight checks, each with a PASS, and a final verdict:
 [7/8] spliced composite signing key refused                        PASS  spliced composite key and paired signatures refused
 [8/8] measured sizes match the specification                       PASS  encoded KEM key 1230 B, ciphertext 1134 B, signature 3387 B
 
+--------------------------------------------------------------
+ What just happened: this build made a throwaway hybrid key,
+ agreed a secret with itself, spliced two identities and two
+ ciphertexts together and watched the library refuse them,
+ signed a fixed message, and reproduced the published
+ conformance vector from its ciphertext alone. Nothing was
+ saved and nothing touched a network.
+--------------------------------------------------------------
+
 environment: <your OS and machine>, Python <version>, 64-bit
 build: xzprv-pq 0.1.0, tag v0.1.0-demo.3, commit <the same commit as the banner>
 
@@ -148,6 +164,11 @@ Trial build of a prototype. Not a wallet. It holds no funds.
 
 The exact machine, Python version and timings differ per build; the eight PASS
 lines, the commit in the banner and the final verdict do not.
+
+The demo.3 binaries print "XMR or ZEC" on that line, as the block above shows:
+they were built while this prototype still named a second chain. The source in
+this repository now says "any funds", and the next tag will print that. Neither
+build touches a wallet, a key or a network.
 
 ## What it does
 
