@@ -69,10 +69,30 @@ class RefusalTests(unittest.TestCase):
             encoding.decode_signing_public(broken)
 
     def test_a_relabelled_component_is_refused(self) -> None:
+        # Bytes 2 and 3 are the algorithm identifier of the first component. A
+        # value that calls itself Ed25519 must not be parsed as X25519.
         broken = bytearray(self.encoded)
-        broken[1:3] = encoding.ALG_X25519.to_bytes(2, "big")
-        with self.assertRaises(ValueError):
+        broken[2:4] = encoding.ALG_X25519.to_bytes(2, "big")
+        with self.assertRaises(ValueError) as caught:
             encoding.decode_signing_public(bytes(broken))
+        self.assertIn("algorithm", str(caught.exception))
+
+    def test_a_blob_with_the_wrong_type_byte_is_refused_even_when_its_lengths_fit(self) -> None:
+        # A ciphertext relabelled as a public key. The lengths in this blob match
+        # the KEM public key table, so the type byte is the only thing that can
+        # refuse it; the post-quantum half is canonical, so nothing else fires.
+        blob = (
+            bytes([encoding.VERSION, encoding.TYPE_KEM_CIPHERTEXT])
+            + encoding.ALG_X25519.to_bytes(2, "big")
+            + (32).to_bytes(4, "big")
+            + b"\x11" * 32
+            + encoding.ALG_ML_KEM_768.to_bytes(2, "big")
+            + (1184).to_bytes(4, "big")
+            + b"\x22" * 1184
+        )
+        with self.assertRaises(ValueError) as caught:
+            encoding.decode_kem_public(blob)
+        self.assertIn("type", str(caught.exception))
 
     def test_a_truncated_component_is_refused(self) -> None:
         with self.assertRaises(ValueError):
@@ -108,8 +128,73 @@ class RefusalTests(unittest.TestCase):
             )
 
     def test_too_short_a_blob_is_refused(self) -> None:
+        # Version and type are right, so this is refused by the component header
+        # check rather than by either of them.
+        with self.assertRaises(ValueError) as caught:
+            encoding.decode_signature(b"\x01\x04")
+        self.assertIn("header", str(caught.exception))
+
+
+class PackArgumentTests(unittest.TestCase):
+    """A pair this specification does not name is a ValueError, not a KeyError."""
+
+    def test_an_unknown_algorithm_identifier_is_a_value_error(self) -> None:
+        with self.assertRaises(ValueError) as caught:
+            encoding._pack(
+                encoding.TYPE_KEM_PUBLIC,
+                (0x7777, encoding.ALG_ML_KEM_768),
+                (b"a" * 32, b"b" * 1184),
+            )
+        self.assertIn("0x7777", str(caught.exception))
+
+    def test_an_unknown_type_is_a_value_error(self) -> None:
         with self.assertRaises(ValueError):
-            encoding.decode_signature(b"\x01\x00")
+            encoding._pack(0x77, encoding.KEM_PUBLIC_ALGORITHMS, (b"a" * 32, b"b" * 1184))
+
+
+class PostQuantumCanonicalTests(unittest.TestCase):
+    """A KEM public key that key generation could not have produced is a parse error."""
+
+    def test_a_real_key_still_round_trips(self) -> None:
+        key, _secret = hybrid.kem_generate()
+        self.assertEqual(encoding.decode_kem_public(encoding.encode_kem_public(key)), key)
+
+    def test_a_coefficient_at_the_modulus_is_refused(self) -> None:
+        # 3329 = 0xd01 is the first value a canonical encoding cannot hold.
+        body = b"\x01\x0d\x00" + b"\x22" * (1184 - 3)
+        blob = encoding._pack(
+            encoding.TYPE_KEM_PUBLIC, encoding.KEM_PUBLIC_ALGORITHMS, (b"\x11" * 32, body)
+        )
+        with self.assertRaises(ValueError) as caught:
+            encoding.decode_kem_public(blob)
+        self.assertIn("3329", str(caught.exception))
+        with self.assertRaises(ValueError):
+            encoding.encode_kem_public(
+                hybrid.KemPublicKey(classical=b"\x11" * 32, post_quantum=body)
+            )
+
+    def test_an_all_zero_key_is_refused(self) -> None:
+        with self.assertRaises(ValueError) as caught:
+            encoding.encode_kem_public(
+                hybrid.KemPublicKey(classical=b"\x11" * 32, post_quantum=b"\x00" * 1184)
+            )
+        # This blob also has an all-zero seed, so the message has to name the
+        # vector for the test to mean what its name says.
+        self.assertIn("all-zero vector", str(caught.exception))
+
+    def test_an_all_zero_seed_is_refused(self) -> None:
+        body = b"\x22" * 1152 + b"\x00" * 32
+        with self.assertRaises(ValueError) as caught:
+            encoding.encode_kem_public(
+                hybrid.KemPublicKey(classical=b"\x11" * 32, post_quantum=body)
+            )
+        self.assertIn("all-zero seed", str(caught.exception))
+
+    def test_a_truncated_key_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            encoding.encode_kem_public(
+                hybrid.KemPublicKey(classical=b"\x11" * 32, post_quantum=b"\x22" * 1183)
+            )
 
 
 if __name__ == "__main__":

@@ -59,25 +59,55 @@ class HybridKemTests(unittest.TestCase):
             return
         self.assertNotEqual(recovered, sender_secret)
 
-    def test_the_combined_secret_binds_the_post_quantum_public_key(self) -> None:
-        # If the public keys were dropped from the transcript, this test is the
-        # only one that would notice.
+    def test_encapsulating_to_an_all_zero_post_quantum_half_is_refused(self) -> None:
+        # A key built by hand never meets the parser, and ML-KEM would accept
+        # this one, so the refusal has to happen here too.
+        public_key, _secret_key = hybrid.kem_generate()
+        with self.assertRaises(ValueError):
+            hybrid.kem_encapsulate(
+                hybrid.KemPublicKey(classical=public_key.classical, post_quantum=b"\x00" * 1184)
+            )
+
+    def test_a_tampered_ciphertext_returns_a_different_secret_without_raising(self) -> None:
+        # This is the documented behaviour and the reason a caller needs key
+        # confirmation: no exception, no error signal, just a different secret.
+        # A version that raised here would fail this test, which is the point.
+        public_key, secret_key = hybrid.kem_generate()
+        ciphertext, sender_secret = hybrid.kem_encapsulate(public_key)
+        for half in ("classical", "post_quantum"):
+            with self.subTest(half=half):
+                component = getattr(ciphertext, half)
+                flipped = bytes([component[0] ^ 1]) + component[1:]
+                tampered = hybrid.KemCiphertext(
+                    classical=flipped if half == "classical" else ciphertext.classical,
+                    post_quantum=flipped if half == "post_quantum" else ciphertext.post_quantum,
+                )
+                self.assertNotEqual(hybrid.kem_decapsulate(secret_key, tampered), sender_secret)
+
+    def test_a_stored_kem_post_quantum_public_key_that_does_not_match_is_refused(self) -> None:
+        # The stored public half is checked against the one inside the ML-KEM
+        # secret key. Without that check this call returns a secret that simply
+        # never matches the sender's, with nothing raised to say why.
         public_key, secret_key = hybrid.kem_generate()
         _other_public, other_secret = hybrid.kem_generate()
-        ciphertext, sender_secret = hybrid.kem_encapsulate(public_key)
+        ciphertext, _sender_secret = hybrid.kem_encapsulate(public_key)
         swapped = hybrid.KemSecretKey(
             classical=secret_key.classical,
             post_quantum=secret_key.post_quantum,
             post_quantum_public=other_secret.post_quantum_public,
         )
-        self.assertNotEqual(hybrid.kem_decapsulate(swapped, ciphertext), sender_secret)
+        with self.assertRaises(ValueError) as caught:
+            hybrid.kem_decapsulate(swapped, ciphertext)
+        self.assertIn("post-quantum public key", str(caught.exception))
 
     def test_the_combined_secret_binds_the_classical_public_key(self) -> None:
+        # A different classical secret half gives a different combined secret.
+        # This does not isolate the classical public key inside the transcript,
+        # because that half is derived from the secret and cannot be varied on
+        # its own through this API; the conformance vector is what pins it.
         public_key, secret_key = hybrid.kem_generate()
         _other_public, other_secret = hybrid.kem_generate()
         ciphertext, sender_secret = hybrid.kem_encapsulate(public_key)
-        # Same post-quantum half, different classical half: if the classical
-        # public key were not in the transcript, this would return the secret.
         swapped = hybrid.KemSecretKey(
             classical=other_secret.classical,
             post_quantum=secret_key.post_quantum,
@@ -107,6 +137,22 @@ class HybridKemTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             hybrid.sign(b"payload", broken)
+
+    def test_a_stored_signing_post_quantum_public_key_that_does_not_match_is_refused(self) -> None:
+        # The post-quantum half is checked the same way the classical half is:
+        # against the digest of the public key that FIPS 204 stores inside the
+        # secret key. Without it, sign produces a signature that never verifies.
+        _public_key, secret_key = hybrid.sign_generate()
+        _other_public, other_secret = hybrid.sign_generate()
+        broken = hybrid.SigningSecretKey(
+            classical=secret_key.classical,
+            post_quantum=secret_key.post_quantum,
+            classical_public=secret_key.classical_public,
+            post_quantum_public=other_secret.post_quantum_public,
+        )
+        with self.assertRaises(ValueError) as caught:
+            hybrid.sign(b"payload", broken)
+        self.assertIn("post-quantum public key", str(caught.exception))
 
 
 class HybridSignatureTests(unittest.TestCase):
@@ -170,6 +216,32 @@ class HybridSignatureTests(unittest.TestCase):
         with mock.patch.object(hybrid.ml_dsa_65, "verify", return_value=False):
             self.assertFalse(hybrid.verify(public_key, b"payload", signature))
 
+    def test_every_falsy_verifier_return_is_a_refusal(self) -> None:
+        # The contract in docs/spec.md section 5 names 0 and b"" as refusals too,
+        # so a library that returns either must not be read as success.
+        public_key, secret_key = hybrid.sign_generate()
+        signature = hybrid.sign(b"payload", secret_key)
+        for falsy in (False, 0, 0.0, b"", ""):
+            with self.subTest(falsy=falsy):
+                with mock.patch.object(hybrid.ml_dsa_65, "verify", return_value=falsy):
+                    self.assertFalse(hybrid.verify(public_key, b"payload", signature))
+
+    def test_the_two_documented_success_returns_are_accepted(self) -> None:
+        public_key, secret_key = hybrid.sign_generate()
+        signature = hybrid.sign(b"payload", secret_key)
+        for success in (None, True):
+            with self.subTest(success=success):
+                with mock.patch.object(hybrid.ml_dsa_65, "verify", return_value=success):
+                    self.assertTrue(hybrid.verify(public_key, b"payload", signature))
+
+    def test_a_bytearray_context_signs_and_verifies_like_bytes(self) -> None:
+        # The type check accepts bytes and bytearray, so both have to work; a
+        # bytearray that reached pqcrypto would raise a TypeError instead.
+        public_key, secret_key = hybrid.sign_generate()
+        signature = hybrid.sign(b"payload", secret_key, bytearray(b"context"))
+        self.assertTrue(hybrid.verify(public_key, b"payload", signature, bytearray(b"context")))
+        self.assertFalse(hybrid.verify(public_key, b"payload", signature, b"other"))
+
     def test_a_verifier_that_raises_is_honoured(self) -> None:
         public_key, secret_key = hybrid.sign_generate()
         signature = hybrid.sign(b"payload", secret_key)
@@ -204,6 +276,53 @@ class HybridSignatureTests(unittest.TestCase):
         self.assertFalse(hybrid.verify(public_key, b"payload", forged))
 
 
+class SerialisationTests(unittest.TestCase):
+    """to_bytes() is a concatenation for sizes and vectors, and it refuses a bad half."""
+
+    def test_a_signature_with_an_empty_half_does_not_serialise(self) -> None:
+        # A valid classical half plus an empty post-quantum half used to serialise
+        # to a prefix of a valid signature: the bytes of a real Ed25519 half and
+        # nothing else. Nothing here parses that, but a reader splitting at fixed
+        # offsets would have a 64-byte value it could mistake for a signature.
+        _public_key, secret_key = hybrid.sign_generate()
+        good = hybrid.sign(b"payload", secret_key)
+        broken = hybrid.Signature(classical=good.classical, post_quantum=b"")
+        with self.assertRaises(ValueError) as caught:
+            broken.to_bytes()
+        self.assertIn("post-quantum", str(caught.exception))
+
+    def test_a_signature_with_a_truncated_half_does_not_serialise(self) -> None:
+        _public_key, secret_key = hybrid.sign_generate()
+        good = hybrid.sign(b"payload", secret_key)
+        broken = hybrid.Signature(classical=good.classical, post_quantum=good.post_quantum[:16])
+        with self.assertRaises(ValueError):
+            broken.to_bytes()
+
+    def test_a_valid_signature_still_serialises_to_its_two_halves(self) -> None:
+        _public_key, secret_key = hybrid.sign_generate()
+        good = hybrid.sign(b"payload", secret_key)
+        self.assertEqual(good.to_bytes(), good.classical + good.post_quantum)
+        self.assertEqual(len(good.to_bytes()), 3373)
+
+    def test_the_kem_values_refuse_a_half_of_the_wrong_length(self) -> None:
+        public_key, _secret_key = hybrid.kem_generate()
+        ciphertext, _secret = hybrid.kem_encapsulate(public_key)
+        for value, expected in (
+            (hybrid.KemPublicKey(classical=public_key.classical, post_quantum=b""), "1184"),
+            (hybrid.KemCiphertext(classical=ciphertext.classical, post_quantum=b""), "1088"),
+        ):
+            with self.subTest(value=type(value).__name__):
+                with self.assertRaises(ValueError) as caught:
+                    value.to_bytes()
+                self.assertIn(expected, str(caught.exception))
+
+    def test_a_signature_with_an_empty_half_never_verifies(self) -> None:
+        public_key, secret_key = hybrid.sign_generate()
+        good = hybrid.sign(b"payload", secret_key)
+        broken = hybrid.Signature(classical=good.classical, post_quantum=b"")
+        self.assertFalse(hybrid.verify(public_key, b"payload", broken))
+
+
 class CombinerConstructionTests(unittest.TestCase):
     """The combiner's own construction, pinned so a mutation cannot hide."""
 
@@ -217,6 +336,17 @@ class CombinerConstructionTests(unittest.TestCase):
             expected.update(len(part).to_bytes(4, "big"))
             expected.update(part)
         self.assertEqual(hybrid._combine(*parts), expected.digest())
+
+    def test_the_combiner_covers_both_public_keys(self) -> None:
+        # The transcript binds the pair of public keys as well as the two shared
+        # secrets and the two ciphertexts, so a different public key on either
+        # side changes the secret. The parts are labelled here so that a wrong
+        # index cannot pass for the right one.
+        base = (b"ss_classical", b"ss_pq", b"ct_classical", b"ct_pq", b"pk_classical", b"pk_pq")
+        changed_classical = base[:4] + (b"other_pk_classical",) + base[5:]
+        changed_post_quantum = base[:5] + (b"other_pk_pq",)
+        self.assertNotEqual(hybrid._combine(*base), hybrid._combine(*changed_classical))
+        self.assertNotEqual(hybrid._combine(*base), hybrid._combine(*changed_post_quantum))
 
     def test_the_two_labels_are_different(self) -> None:
         self.assertNotEqual(hybrid.KEM_LABEL, hybrid.SIGN_LABEL)
